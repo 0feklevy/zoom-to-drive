@@ -47,7 +47,7 @@ export const config = {
   },
 
   // How far back to look for recordings. Zoom caps this endpoint at one month.
-  lookbackDays: Math.min(int('LOOKBACK_DAYS', 14), 30),
+  lookbackDays: int('LOOKBACK_DAYS', 14),
 
   // Folder dates are computed in this zone, not UTC — an evening lecture in
   // Israel is the previous day in UTC and would land in the wrong folder.
