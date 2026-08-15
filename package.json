@@ -1,0 +1,17 @@
+{
+  "name": "zoom-to-drive",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Moves Zoom cloud recordings into Google Drive, verifies them, deletes them from Zoom, and sends the folder link to WhatsApp.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "sync": "node --env-file-if-exists=.env src/sync.js",
+    "dry-run": "DRY_RUN=true node --env-file-if-exists=.env src/sync.js",
+    "auth": "node scripts/get-google-token.js",
+    "test": "node test/e2e.test.js",
+    "check": "node --check src/sync.js && node --check src/zoom.js && node --check src/drive.js && node --check src/notify.js && node --check src/config.js"
+  }
+}

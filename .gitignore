@@ -1,0 +1,15 @@
+# Credentials — never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*credentials*.json
+*client_secret*.json
+
+node_modules/
+tmp/
+*.log
+.DS_Store
+client_secret_*.json
+credentials.json
+token.json

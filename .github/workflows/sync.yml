@@ -1,0 +1,54 @@
+name: Zoom to Drive
+
+on:
+  schedule:
+    # Hourly. Zoom needs time to process a recording after a meeting ends
+    # anyway, so polling faster mostly burns Actions minutes for nothing.
+    - cron: '0 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'List what would move without transferring or deleting'
+        type: boolean
+        default: false
+
+# Never let two runs transfer the same recording at once.
+concurrency:
+  group: zoom-to-drive
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Transfer recordings
+        run: node src/sync.js
+        env:
+          ZOOM_ACCOUNT_ID: ${{ secrets.ZOOM_ACCOUNT_ID }}
+          ZOOM_CLIENT_ID: ${{ secrets.ZOOM_CLIENT_ID }}
+          ZOOM_CLIENT_SECRET: ${{ secrets.ZOOM_CLIENT_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+
+          # Safety switch. Leave unset until a real run has proved itself,
+          # then set the DELETE_FROM_ZOOM repository variable to true.
+          DELETE_FROM_ZOOM: ${{ vars.DELETE_FROM_ZOOM }}
+          # Leave off unless you want lecture folders readable by anyone with
+          # the link. See the security notes in README.md before enabling.
+          SHARE_FOLDER: ${{ vars.SHARE_FOLDER }}
+          LOOKBACK_DAYS: ${{ vars.LOOKBACK_DAYS || '14' }}
+          DRIVE_ROOT_FOLDER_NAME: ${{ vars.DRIVE_ROOT_FOLDER_NAME || 'הקלטות הרצאות' }}
+          MIN_DURATION_MINUTES: ${{ vars.MIN_DURATION_MINUTES || '0' }}
+          TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Jerusalem' }}
+          DRY_RUN: ${{ inputs.dry_run }}

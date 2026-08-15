@@ -1,0 +1,946 @@
+<title>zoom-to-drive</title>
+
+<style>
+  /* Light palette is defined complete on bare :root so the un-stamped
+     (system-default) document always resolves. */
+  :root {
+    --paper:      #F6F7F9;
+    --surface:    #FFFFFF;
+    --surface-2:  #EEF1F4;
+    --ink:        #14181C;
+    --ink-soft:   #414B55;
+    --muted:      #6B7885;
+    --rule:       #DCE2E8;
+    --rule-soft:  #E9EDF1;
+
+    --accent:     #0E7C6B;
+    --accent-ink: #0A5A4E;
+    --accent-wash:#E2F2EF;
+
+    --warn:       #9A5B06;
+    --warn-wash:  #FCF1DF;
+    --warn-rule:  #E8C88B;
+
+    --danger:     #A32A22;
+    --danger-wash:#FBEAE8;
+    --danger-rule:#EBB4AE;
+
+    --code-bg:    #EDF0F3;
+    --code-ink:   #1E4A63;
+
+    --chip-zoom:  #1B6FD4;
+    --chip-google:#357A38;
+    --chip-bot:   #1E7A5A;
+    --chip-github:#4A4550;
+
+    --shadow: 0 1px 2px rgba(20,24,28,.05), 0 8px 24px -12px rgba(20,24,28,.18);
+  }
+
+  :root:not([data-theme="light"]) {
+    @media (prefers-color-scheme: dark) {
+      --paper:      #101418;
+      --surface:    #171C21;
+      --surface-2:  #1E252B;
+      --ink:        #E8ECEF;
+      --ink-soft:   #B9C3CB;
+      --muted:      #8593A0;
+      --rule:       #2A333B;
+      --rule-soft:  #222A31;
+
+      --accent:     #4FD1B9;
+      --accent-ink: #7EE0CD;
+      --accent-wash:#12312C;
+
+      --warn:       #E8B45C;
+      --warn-wash:  #2E2312;
+      --warn-rule:  #5C4620;
+
+      --danger:     #F09189;
+      --danger-wash:#331917;
+      --danger-rule:#6B302B;
+
+      --code-bg:    #1C242B;
+      --code-ink:   #8FC5E0;
+
+      --chip-zoom:  #6BAEF5;
+      --chip-google:#7CC47F;
+      --chip-bot:   #5FCFAB;
+      --chip-github:#B0A8BA;
+
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -12px rgba(0,0,0,.6);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --paper:      #101418;
+    --surface:    #171C21;
+    --surface-2:  #1E252B;
+    --ink:        #E8ECEF;
+    --ink-soft:   #B9C3CB;
+    --muted:      #8593A0;
+    --rule:       #2A333B;
+    --rule-soft:  #222A31;
+
+    --accent:     #4FD1B9;
+    --accent-ink: #7EE0CD;
+    --accent-wash:#12312C;
+
+    --warn:       #E8B45C;
+    --warn-wash:  #2E2312;
+    --warn-rule:  #5C4620;
+
+    --danger:     #F09189;
+    --danger-wash:#331917;
+    --danger-rule:#6B302B;
+
+    --code-bg:    #1C242B;
+    --code-ink:   #8FC5E0;
+
+    --chip-zoom:  #6BAEF5;
+    --chip-google:#7CC47F;
+    --chip-bot:   #5FCFAB;
+    --chip-github:#B0A8BA;
+
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -12px rgba(0,0,0,.6);
+  }
+
+  /* Hebrew text needs a Hebrew-capable face. A Latin webfont would silently
+     fall back for every Hebrew glyph and mismatch the Latin, so the stack is
+     system faces on purpose rather than an inlined display face. */
+  :root {
+    --sans: "Assistant", "Heebo", -apple-system, BlinkMacSystemFont,
+            "SF Hebrew", "Arial Hebrew", "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono",
+            Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16.5px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 61rem;
+    margin: 0 auto;
+    padding: clamp(1.5rem, 4vw, 3.5rem) clamp(1rem, 4vw, 2.5rem) 6rem;
+    direction: rtl;
+  }
+
+  /* ---------- masthead ---------- */
+
+  .masthead {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding-bottom: 2rem;
+    border-bottom: 2px solid var(--ink);
+    margin-bottom: 2.75rem;
+  }
+
+  .eyebrow {
+    font-size: .74rem;
+    font-weight: 700;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+    margin: 0;
+  }
+
+  h1 {
+    font-size: clamp(2rem, 5.5vw, 3rem);
+    line-height: 1.08;
+    letter-spacing: -.02em;
+    font-weight: 800;
+    margin: 0;
+    text-wrap: balance;
+  }
+
+  .standfirst {
+    font-size: 1.1rem;
+    color: var(--ink-soft);
+    margin: 0;
+    max-width: 46ch;
+  }
+
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1.5rem;
+    font-size: .85rem;
+    color: var(--muted);
+    padding-top: .25rem;
+  }
+  .meta-row strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+  /* ---------- pipeline diagram ---------- */
+
+  .pipeline {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 1.5rem 1rem;
+    overflow-x: auto;
+    box-shadow: var(--shadow);
+  }
+  .pipeline svg { display: block; margin: 0 auto; min-width: 640px; }
+
+  /* ---------- prerequisites ---------- */
+
+  .prereq {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 1.4rem 1.6rem;
+    margin-bottom: 3rem;
+  }
+  .prereq h2 {
+    font-size: .78rem;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 .9rem;
+    font-weight: 700;
+  }
+  .prereq ul { margin: 0; padding-inline-start: 1.15rem; display: grid; gap: .4rem; }
+  .prereq li { color: var(--ink-soft); }
+
+  /* ---------- steps ---------- */
+
+  .step {
+    display: grid;
+    grid-template-columns: 3.25rem 1fr;
+    gap: 0 1.35rem;
+    padding-bottom: 3rem;
+    margin-bottom: 3rem;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .step:last-of-type { border-bottom: none; }
+
+  .step-num {
+    grid-row: 1 / span 2;
+    font-family: var(--mono);
+    font-size: 1.35rem;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-wash);
+    border-radius: 8px;
+    width: 3.25rem;
+    height: 3.25rem;
+    display: grid;
+    place-items: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .step-head { display: flex; flex-direction: column; gap: .55rem; margin-bottom: 1.4rem; }
+
+  .step h2 {
+    font-size: 1.5rem;
+    line-height: 1.25;
+    letter-spacing: -.012em;
+    margin: 0;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+
+  .tags { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    font-size: .73rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    padding: .2rem .6rem;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    direction: ltr;
+  }
+  .chip.zoom   { color: var(--chip-zoom); }
+  .chip.google { color: var(--chip-google); }
+  .chip.bot    { color: var(--chip-bot); }
+  .chip.github { color: var(--chip-github); }
+  .chip.local  { color: var(--muted); }
+
+  .dur { font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .step-body { grid-column: 2; }
+  .step-body > * + * { margin-top: 1rem; }
+  .step-body p { margin: 0; color: var(--ink-soft); }
+
+  ol.sub, ul.sub {
+    margin: 0;
+    padding-inline-start: 1.3rem;
+    display: grid;
+    gap: .65rem;
+  }
+  ol.sub li, ul.sub li { color: var(--ink-soft); }
+  ol.sub li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  strong { color: var(--ink); font-weight: 650; }
+
+  /* ---------- code ---------- */
+
+  code {
+    font-family: var(--mono);
+    font-size: .875em;
+    background: var(--code-bg);
+    color: var(--code-ink);
+    padding: .12em .38em;
+    border-radius: 4px;
+    direction: ltr;
+    display: inline-block;
+    unicode-bidi: embed;
+  }
+
+  pre {
+    margin: 0;
+    background: var(--surface-2);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 1rem 1.15rem;
+    overflow-x: auto;
+    direction: ltr;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    padding: 0;
+    color: var(--ink);
+    font-size: .845rem;
+    line-height: 1.7;
+    display: block;
+  }
+  pre .cm { color: var(--muted); }
+
+  /* a value you copy out of a console and paste into another */
+  .value {
+    display: block;
+    font-family: var(--mono);
+    font-size: .875rem;
+    background: var(--accent-wash);
+    color: var(--accent-ink);
+    border: 1px dashed var(--accent);
+    border-radius: 6px;
+    padding: .6rem .85rem;
+    direction: ltr;
+    text-align: left;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .tree-wrap pre { background: var(--surface); }
+  .tree-wrap pre code { line-height: 1.55; }
+  .note p { margin: 0; }
+
+  /* ---------- callouts ---------- */
+
+  .note {
+    border-radius: 8px;
+    padding: .95rem 1.15rem;
+    font-size: .93rem;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+    color: var(--ink-soft);
+  }
+  .note strong { display: block; margin-bottom: .2rem; }
+  .note.warn   { background: var(--warn-wash);   border-color: var(--warn-rule); }
+  .note.warn strong   { color: var(--warn); }
+  .note.danger { background: var(--danger-wash); border-color: var(--danger-rule); }
+  .note.danger strong { color: var(--danger); }
+  .note.key    { background: var(--accent-wash); border-color: var(--accent); }
+  .note.key strong    { color: var(--accent-ink); }
+
+  /* ---------- tables ---------- */
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; min-width: 32rem; }
+  th, td { padding: .7rem .9rem; text-align: right; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+  th {
+    background: var(--surface-2);
+    font-size: .74rem;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: none; }
+  td code { font-size: .82em; }
+
+  /* ---------- sections ---------- */
+
+  .section { margin-top: 4rem; }
+  .section > h2 {
+    font-size: 1.75rem;
+    letter-spacing: -.015em;
+    margin: 0 0 .5rem;
+    font-weight: 800;
+  }
+  .section > .lede { margin: 0 0 1.5rem; color: var(--ink-soft); max-width: 54ch; }
+  .section-rule { height: 2px; background: var(--ink); margin-bottom: 1.75rem; }
+
+  .stack { display: grid; gap: 1rem; }
+
+  /* ---------- decision cards ---------- */
+
+  .choices { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+  .choice {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 1.15rem 1.3rem;
+    display: flex;
+    flex-direction: column;
+    gap: .55rem;
+  }
+  .choice.recommended { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .choice h3 { margin: 0; font-size: 1.02rem; font-weight: 700; }
+  .choice .tagline {
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+  }
+  .choice p { margin: 0; font-size: .9rem; color: var(--ink-soft); }
+  .choice code { font-size: .8rem; }
+
+  /* ---------- faq ---------- */
+
+  details {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: .85rem 1.1rem;
+  }
+  details + details { margin-top: .6rem; }
+  summary {
+    cursor: pointer;
+    font-weight: 650;
+    color: var(--ink);
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::after {
+    content: "+";
+    font-family: var(--mono);
+    color: var(--accent);
+    font-size: 1.15rem;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  details[open] summary::after { content: "−"; }
+  details[open] summary { margin-bottom: .7rem; }
+  details .answer { color: var(--ink-soft); font-size: .93rem; display: grid; gap: .7rem; }
+
+  a { color: var(--accent-ink); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 3px;
+  }
+
+  footer {
+    margin-top: 4.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--rule);
+    font-size: .87rem;
+    color: var(--muted);
+  }
+
+  @media (max-width: 40rem) {
+    .step { grid-template-columns: 1fr; gap: .9rem; }
+    .step-num { grid-row: auto; width: 2.6rem; height: 2.6rem; font-size: 1.05rem; }
+    .step-body { grid-column: 1; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<div class="page">
+
+  <header class="masthead">
+    <p class="eyebrow">מדריך הקמה · פעם אחת</p>
+    <h1>zoom-to-drive</h1>
+    <p class="standfirst">
+      ההרצאה נגמרת, וההקלטה מגיעה לדרייב לבד — ממוינת לפי תאריך, מאומתת בייט
+      אחר בייט, נמחקת מזום, והקישור מגיע אליך לוואטסאפ.
+    </p>
+    <div class="meta-row">
+      <span><strong>6</strong> שלבים</span>
+      <span><strong>~35</strong> דקות</span>
+      <span>עלות: <strong>0 ₪</strong></span>
+      <span><strong>36</strong> בדיקות עוברות</span>
+    </div>
+  </header>
+
+  <div class="pipeline" role="img"
+       aria-label="תרשים זרימה: הקלטה בענן זום, הורדה עם חישוב MD5, העלאה לתיקייה מתוארכת בדרייב, אימות MD5, מחיקה מזום, ושליחת קישור לוואטסאפ">
+    <svg viewBox="0 0 660 132" width="660" height="132" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="var(--muted)"/>
+        </marker>
+      </defs>
+
+      <!-- boxes: LTR flow left to right -->
+      <g font-family="var(--sans)" font-size="11.5">
+        <rect x="4"   y="30" width="112" height="46" rx="7" fill="var(--surface-2)" stroke="var(--rule)"/>
+        <text x="60"  y="49" text-anchor="middle" fill="var(--ink)" font-weight="600">ענן זום</text>
+        <text x="60"  y="65" text-anchor="middle" fill="var(--muted)" font-size="10">הקלטה אוטומטית</text>
+
+        <rect x="152" y="30" width="112" height="46" rx="7" fill="var(--surface-2)" stroke="var(--rule)"/>
+        <text x="208" y="49" text-anchor="middle" fill="var(--ink)" font-weight="600">הורדה</text>
+        <text x="208" y="65" text-anchor="middle" fill="var(--muted)" font-size="10">חישוב MD5</text>
+
+        <rect x="300" y="30" width="112" height="46" rx="7" fill="var(--accent-wash)" stroke="var(--accent)"/>
+        <text x="356" y="49" text-anchor="middle" fill="var(--accent-ink)" font-weight="700">Google Drive</text>
+        <text x="356" y="65" text-anchor="middle" fill="var(--accent-ink)" font-size="10">תיקייה לכל הרצאה</text>
+
+        <rect x="448" y="30" width="112" height="46" rx="7" fill="var(--surface-2)" stroke="var(--rule)"/>
+        <text x="504" y="49" text-anchor="middle" fill="var(--ink)" font-weight="600">אימות</text>
+        <text x="504" y="65" text-anchor="middle" fill="var(--muted)" font-size="10">MD5 מול המקור</text>
+      </g>
+
+      <!-- arrows between boxes -->
+      <g stroke="var(--muted)" stroke-width="1.4" marker-end="url(#ar)">
+        <path d="M118 53 H148"/>
+        <path d="M266 53 H296"/>
+        <path d="M414 53 H444"/>
+      </g>
+
+      <!-- verified branch down to delete + notify -->
+      <path d="M504 78 V100 H356" stroke="var(--accent)" stroke-width="1.4" marker-end="url(#ar)"/>
+      <path d="M504 78 V100 H620 V78" stroke="var(--accent)" stroke-width="1.4" marker-end="url(#ar)"/>
+
+      <g font-family="var(--sans)" font-size="10.5">
+        <text x="356" y="119" text-anchor="middle" fill="var(--accent-ink)" font-weight="600">מחיקה מזום (סל מיחזור)</text>
+        <text x="620" y="24"  text-anchor="middle" fill="var(--accent-ink)" font-weight="600">וואטסאפ</text>
+        <text x="580" y="95"  text-anchor="start"  fill="var(--muted)" font-size="9.5">רק אם עבר</text>
+      </g>
+    </svg>
+  </div>
+
+  <section class="section" style="margin-top:2.5rem">
+    <h2>המבנה שייבנה בדרייב</h2>
+    <div class="section-rule"></div>
+    <div class="tree-wrap">
+<pre><code>Zoom recordings/
+├── 2026/
+│   ├── 3.5.2026/
+│   │   ├── video.mp4
+│   │   ├── audio.m4a
+│   │   └── transcript.vtt
+│   ├── 3.5.2026 (18:45)/   <span class="cm">← הרצאה שנייה באותו יום</span>
+│   └── 14.8.2026/
+└── 2027/                    <span class="cm">← נוצרת מעצמה כשנגיע לשם</span>
+    └── 1.1.2027/</code></pre>
+    </div>
+    <p style="margin-top:1rem;color:var(--ink-soft)">
+      כל מה שקיים בענן של זום לאותה הקלטה עובר — וידאו, אודיו, תמלול, כתוביות,
+      צ'אט וטיימליין. התאריכים הם לפי השעון בישראל, לא UTC: הרצאה ב־00:30
+      בראשון בינואר תיכנס ל־<code>2027</code>, לא ל־<code>2026</code>.
+    </p>
+
+    <div class="note danger" style="margin-top:1.25rem">
+      <strong>התיקייה «Zoom recordings» שכבר קיימת אצלך — לא תשמש</strong>
+      <p style="margin:.4rem 0 .6rem">
+        ההרשאה שהסקריפט מבקש מגוגל היא <code>drive.file</code>, שנותנת גישה
+        <em>רק לקבצים שהאפליקציה עצמה יצרה</em>. תיקייה שיצרת ידנית פשוט בלתי
+        נראית עבורה, וניסיון לכתוב לתוכה יחזיר שגיאה. זו גם הסיבה שהטוקן הזה
+        בטוח — הוא לא מסוגל לקרוא שום דבר אחר בדרייב שלך.
+      </p>
+      <p style="margin:0">
+        לכן הסקריפט יוצר לעצמו תיקייה בשם <code dir="ltr">Zoom recordings</code>
+        ב־My Drive. <strong>אחרי הריצה הראשונה:</strong> גרור פנימה את מה שיש
+        בתיקייה הישנה, מחק אותה, ואם בא לך גם הזז את החדשה לאיפה שנוח לך — ה־ID
+        נשאר קבוע והאוטומציה תמשיך לעבוד.
+      </p>
+    </div>
+  </section>
+
+  <div class="prereq" style="margin-top:3rem">
+    <h2>לפני שמתחילים</h2>
+    <ul>
+      <li>חשבון זום <strong>בתשלום</strong> שאתה האדמין שלו (נדרש להקלטת ענן)</li>
+      <li>חשבון גוגל — <code dir="ltr">awescience2025@gmail.com</code></li>
+      <li>חשבון GitHub — <a href="https://github.com/signup">חינם</a>, אם אין לך</li>
+      <li>הפרויקט כבר קיים אצלך ב־<code>~/Desktop/zoom-to-drive</code></li>
+    </ul>
+  </div>
+
+  <!-- ============ STEP 1 ============ -->
+  <section class="step">
+    <div class="step-num">1</div>
+    <div class="step-head">
+      <div class="tags">
+        <span class="chip zoom">Zoom</span>
+        <span class="dur">5 דקות</span>
+      </div>
+      <h2>שזום יקליט לבד — ויפיק תמלול</h2>
+    </div>
+    <div class="step-body">
+      <p>
+        זה השלב שפותר את «אני משתדל ללחוץ הקלט». אחרי ההגדרה הזו אתה לא נוגע
+        בכפתור ההקלטה יותר.
+      </p>
+      <ol class="sub">
+        <li>היכנס ל־<a href="https://zoom.us/profile/setting">zoom.us/profile/setting</a> → לשונית <strong>Recording</strong></li>
+        <li>הפעל <strong>Cloud recording</strong></li>
+        <li>סמן <strong>Record an audio only file</strong> — בלי זה לא ייווצר קובץ <code>audio.m4a</code> נפרד</li>
+        <li>סמן <strong>Create audio transcript</strong> — בלי זה לא יהיה <code>transcript.vtt</code></li>
+        <li>גלול ל־<strong>Automatic recording</strong> → הפעל → בחר <strong>Record in the cloud</strong></li>
+      </ol>
+      <div class="note warn">
+        <strong>תמלול לא ניתן לייצר בדיעבד</strong>
+        זום מייצר את התמלול תוך כדי ההקלטה בלבד. הרצאות שכבר הוקלטו בלי ההגדרה
+        הזו יעברו לדרייב עם וידאו ואודיו — אבל בלי תמלול, ואין דרך להשלים אותו.
+      </div>
+      <p>
+        רוצה שרק פגישה אחת ספציפית תוקלט אוטומטית ולא הכול? במקום שלב 5, לך אל
+        <strong>Meetings</strong> → בחר את הפגישה → <strong>Edit</strong> →
+        <strong>Options</strong> → סמן <em>Automatically record meeting</em> →
+        <em>In the cloud</em>.
+      </p>
+    </div>
+  </section>
+
+  <!-- ============ STEP 2 ============ -->
+  <section class="step">
+    <div class="step-num">2</div>
+    <div class="step-head">
+      <div class="tags">
+        <span class="chip zoom">Zoom Marketplace</span>
+        <span class="dur">5 דקות</span>
+      </div>
+      <h2>אפליקציית Server-to-Server OAuth</h2>
+    </div>
+    <div class="step-body">
+      <p>זה מה שנותן לסקריפט רשות לקרוא ולמחוק הקלטות. אין תהליך אישור ואין פרסום — זה פרטי לחשבון שלך.</p>
+      <ol class="sub">
+        <li><a href="https://marketplace.zoom.us/develop/create">marketplace.zoom.us</a> → <strong>Develop</strong> → <strong>Build App</strong></li>
+        <li>בחר <strong>Server-to-Server OAuth</strong> → <strong>Create</strong> → תן שם, למשל <code>Drive Sync</code></li>
+        <li>בעמוד <strong>App Credentials</strong> העתק שלושה ערכים:
+          <span class="value" style="margin-top:.5rem">Account ID · Client ID · Client Secret</span>
+        </li>
+        <li>לשונית <strong>Information</strong> — מלא שם חברה, שם ואימייל. זום לא יאפשר להפעיל בלי זה.</li>
+        <li>לשונית <strong>Scopes</strong> → <strong>Add Scopes</strong> → חפש <code>recording</code> וסמן:
+          <ul class="sub" style="margin-top:.5rem">
+            <li>View all user recordings</li>
+            <li>View recording details</li>
+            <li><strong>Delete</strong> recordings — בלי זה המחיקה מזום תיכשל</li>
+          </ul>
+        </li>
+        <li>לשונית <strong>Activation</strong> → <strong>Activate your app</strong></li>
+      </ol>
+      <div class="note">
+        <strong>השמות משתנים בין חשבונות</strong>
+        בחשבונות ותיקים ההרשאות נקראות <code>recording:read:admin</code> ו־<code>recording:write:admin</code>;
+        בחדשים <code>cloud_recording:read:list_user_recordings:admin</code> ודומיו. חפש «recording» וסמן קריאה + מחיקה — זה מה שחשוב.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ STEP 3 ============ -->
+  <section class="step">
+    <div class="step-num">3</div>
+    <div class="step-head">
+      <div class="tags">
+        <span class="chip google">Google Cloud</span>
+        <span class="dur">10 דקות</span>
+      </div>
+      <h2>הרשאת כתיבה לדרייב</h2>
+    </div>
+    <div class="step-body">
+      <ol class="sub">
+        <li><a href="https://console.cloud.google.com/projectcreate">console.cloud.google.com</a> → פרויקט חדש בשם <code>zoom-to-drive</code></li>
+        <li><strong>APIs &amp; Services</strong> → <strong>Library</strong> → חפש <em>Google Drive API</em> → <strong>Enable</strong></li>
+        <li><strong>OAuth consent screen</strong> → סוג <strong>External</strong> → מלא שם אפליקציה והאימייל שלך → שמור</li>
+        <li>
+          חזור למסך ה־consent ולחץ <strong>Publish app</strong> → אשר <strong>In production</strong>
+          <div class="note key" style="margin-top:.6rem">
+            <strong>אל תדלג על זה</strong>
+            אפליקציה שנשארת במצב <em>Testing</em> מקבלת refresh token שפג
+            <strong>כל 7 ימים</strong> — האוטומציה תישבר כל שבוע. פרסום למצב
+            production כאן לא דורש אימות מגוגל, כי ההרשאה שאנחנו מבקשים אינה
+            רגישה.
+          </div>
+        </li>
+        <li><strong>Credentials</strong> → <strong>Create Credentials</strong> → <strong>OAuth client ID</strong></li>
+        <li>סוג האפליקציה: <strong>Desktop app</strong> → צור → העתק:
+          <span class="value" style="margin-top:.5rem">Client ID · Client Secret</span>
+        </li>
+      </ol>
+      <div class="note">
+        <strong>למה ההרשאה הזו בטוחה</strong>
+        הסקריפט מבקש רק <code>drive.file</code> — גישה לקבצים שהוא עצמו יצר.
+        גם אם הטוקן היה דולף, הוא לא יכול לקרוא שום דבר אחר בדרייב שלך. זו גם
+        הסיבה שהאפליקציה יוצרת לעצמה תיקיית שורש במקום לכתוב לתיקייה שיצרת ידנית.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ STEP 4 ============ -->
+  <section class="step">
+    <div class="step-num">4</div>
+    <div class="step-head">
+      <div class="tags">
+        <span class="chip local">הטרמינל שלך</span>
+        <span class="dur">2 דקות</span>
+      </div>
+      <h2>הפקת ה־refresh token</h2>
+    </div>
+    <div class="step-body">
+      <pre><code>cd ~/Desktop/zoom-to-drive
+npm run auth</code></pre>
+      <ol class="sub">
+        <li>הדבק את ה־Client ID וה־Client Secret משלב 3</li>
+        <li>הדפדפן ייפתח — אשר את הגישה עם חשבון הגוגל שלך</li>
+        <li>הטרמינל ידפיס את הטוקן. שמור אותו לרגע — צריך אותו בשלב 6.</li>
+      </ol>
+      <div class="note">
+        <strong>אם מופיע «Google hasn't verified this app»</strong>
+        לחץ <strong>Advanced</strong> → <strong>Go to zoom-to-drive (unsafe)</strong>.
+        זו האפליקציה שלך עצמך, שיצרת לפני שתי דקות; האזהרה מופיעה לכל אפליקציה שלא עברה
+        אימות מסחרי של גוגל.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ STEP 5 ============ -->
+  <section class="step">
+    <div class="step-num">5</div>
+    <div class="step-head">
+      <div class="tags">
+        <span class="chip bot">CallMeBot</span>
+        <span class="dur">2 דקות</span>
+      </div>
+      <h2>ערוץ הוואטסאפ</h2>
+    </div>
+    <div class="step-body">
+      <ol class="sub">
+        <li>שמור באנשי הקשר את המספר <code dir="ltr">+34 644 51 95 23</code></li>
+        <li>שלח לו בוואטסאפ בדיוק את המשפט:
+          <span class="value" style="margin-top:.5rem">I allow callmebot to send me messages</span>
+        </li>
+        <li>הוא יחזיר לך <strong>API key</strong>. שמור אותו.</li>
+        <li>שמור גם את המספר שלך בפורמט בינלאומי, למשל <code dir="ltr">+972501234567</code></li>
+      </ol>
+      <div class="note warn">
+        <strong>שירות לא־רשמי</strong>
+        CallMeBot אינו מאושר על ידי וואטסאפ, וההודעה שלך — כולל קישור הדרייב —
+        עוברת דרך שרת של צד שלישי. זה ערוץ התראה, לא משהו לבנות עליו. ההגדרות
+        למטה מוודאות שהקישור שעובר שם חסר ערך למי שאינו מחובר לחשבון הגוגל שלך.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ STEP 6 ============ -->
+  <section class="step">
+    <div class="step-num">6</div>
+    <div class="step-head">
+      <div class="tags">
+        <span class="chip github">GitHub</span>
+        <span class="dur">10 דקות</span>
+      </div>
+      <h2>העלאה והפעלה</h2>
+    </div>
+    <div class="step-body">
+      <ol class="sub">
+        <li>
+          פתח מאגר חדש ב־<a href="https://github.com/new">github.com/new</a> בשם
+          <code>zoom-to-drive</code>. חובה לסמן <strong>Private</strong>.
+        </li>
+        <li>
+          העלה את הקוד:
+          <pre style="margin-top:.6rem"><code>cd ~/Desktop/zoom-to-drive
+git add -A
+git commit -m "Zoom to Drive automation"
+git branch -M main
+git remote add origin https://github.com/<span style="color:var(--accent-ink)">USERNAME</span>/zoom-to-drive.git
+git push -u origin main</code></pre>
+        </li>
+        <li>
+          במאגר: <strong>Settings</strong> → <strong>Secrets and variables</strong> →
+          <strong>Actions</strong> → הוסף שמונה secrets:
+          <div class="table-wrap" style="margin-top:.7rem">
+            <table>
+              <thead>
+                <tr><th>שם ה־secret</th><th>מאיפה</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>ZOOM_ACCOUNT_ID</code></td><td>שלב 2</td></tr>
+                <tr><td><code>ZOOM_CLIENT_ID</code></td><td>שלב 2</td></tr>
+                <tr><td><code>ZOOM_CLIENT_SECRET</code></td><td>שלב 2</td></tr>
+                <tr><td><code>GOOGLE_CLIENT_ID</code></td><td>שלב 3</td></tr>
+                <tr><td><code>GOOGLE_CLIENT_SECRET</code></td><td>שלב 3</td></tr>
+                <tr><td><code>GOOGLE_REFRESH_TOKEN</code></td><td>שלב 4</td></tr>
+                <tr><td><code>CALLMEBOT_PHONE</code></td><td>שלב 5</td></tr>
+                <tr><td><code>CALLMEBOT_APIKEY</code></td><td>שלב 5</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </li>
+        <li>
+          לשונית <strong>Actions</strong> → <em>Zoom to Drive</em> → <strong>Run workflow</strong>
+          → סמן <strong>dry run</strong> → הרץ. זה רק מדווח מה היה קורה, בלי לגעת בכלום.
+        </li>
+        <li>אם הריצה היבשה נראית טוב — הרץ שוב <strong>בלי</strong> dry run.</li>
+        <li>
+          פתח את דרייב. ודא שנוצר <code dir="ltr">Zoom recordings / 2026 / …</code>,
+          ו<strong>שהווידאו באמת מתנגן</strong>.
+        </li>
+        <li>
+          סדר את התיקייה הישנה: גרור את תוכנה לתיקייה החדשה שהסקריפט יצר, ומחק
+          את הישנה כדי שלא יהיו שתיים באותו שם.
+        </li>
+        <li>
+          רק עכשיו: <strong>Settings</strong> → <strong>Variables</strong> →
+          <code>DELETE_FROM_ZOOM</code> = <code>true</code>
+        </li>
+      </ol>
+      <div class="note key">
+        <strong>מכאן זה רץ לבד</strong>
+        כל שעה עגולה. אתה מסיים הרצאה, ותוך שעה־שעתיים ההקלטה בדרייב, הענן של
+        זום התפנה, וההודעה אצלך בוואטסאפ:
+        <span class="value" style="margin-top:.6rem; white-space:normal; direction:rtl; text-align:right">
+          קישור להקלטה של היום:<br><span dir="ltr">https://drive.google.com/drive/folders/…</span>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SECURITY ============ -->
+  <section class="section">
+    <h2>החלטה אחת שכדאי לקבל במודע</h2>
+    <div class="section-rule"></div>
+    <p class="lede">
+      ברירות המחדל בקוד הן השמרניות. הדבר היחיד ששווה לעצור עליו הוא מי יכול
+      לפתוח את התיקייה בדרייב.
+    </p>
+
+    <div class="choices">
+      <div class="choice recommended">
+        <span class="tagline">ברירת מחדל · מה שביקשת</span>
+        <h3>כל מי שיש לו הקישור</h3>
+        <p>
+          <code>SHARE_FOLDER=true</code> — כל תיקיית תאריך מקבלת
+          <em>Anyone on the internet with the link can view</em>, וההודעה
+          בוואטסאפ ניתנת להעברה ישירה לסטודנטים.
+        </p>
+      </div>
+      <div class="choice">
+        <span class="tagline">אם תעדיף שליטה ידנית</span>
+        <h3>התיקייה פרטית</h3>
+        <p>
+          <code>SHARE_FOLDER=false</code> — הקישור עדיין נפתח מיד <em>אצלך</em>,
+          כי אתה מחובר לגוגל, ואתה משתף מדרייב בלחיצה כשאתה רוצה. גם אם הקישור
+          דלף, הוא חסר ערך.
+        </p>
+      </div>
+    </div>
+
+    <div class="note warn" style="margin-top:1.25rem">
+      <strong>מה שכדאי להחזיק בראש עם השיתוף דלוק</strong>
+      הקלטת הרצאה כוללת פרצופים, שמות, קולות וצ'אט של סטודנטים, וקישור
+      שהועבר אי אפשר להחזיר. מה שכן — <strong>רק תיקיות התאריך משותפות</strong>.
+      תיקיית השורש ותיקיות השנים נשארות פרטיות, כך שאי אפשר לטפס מקישור אחד
+      לכל הארכיון.
+    </div>
+
+    <div class="stack" style="margin-top:1.5rem">
+      <div class="note">
+        <strong>מה כבר מוגן בלי שתעשה כלום</strong>
+        אפס תלויות npm, כך שאין שרשרת אספקה להידבק ממנה. הרשאת הגוגל מוגבלת
+        לקבצים שהאפליקציה עצמה יצרה. המחיקה מזום היא לסל המיחזור בלבד, עם 30
+        יום לשחזור. וערכים שזום מחזיר נבדקים לפני שהם הופכים לשם קובץ.
+      </div>
+      <div class="note">
+        <strong>הערך הרגיש ביותר כאן</strong>
+        <code>ZOOM_CLIENT_SECRET</code>. בניגוד לטוקן של גוגל, הוא ברמת החשבון
+        ויכול למחוק הקלטות. אם אי פעם תחשוד בחשיפה — החלף אותו בעמוד האפליקציה
+        ב־Zoom Marketplace ועדכן את ה־secret ב־GitHub.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ TROUBLESHOOTING ============ -->
+  <section class="section">
+    <h2>כשמשהו לא עובד</h2>
+    <div class="section-rule"></div>
+
+    <details>
+      <summary>הריצה נכשלת עם <code>invalid_grant</code></summary>
+      <div class="answer">
+        <p>ה־refresh token בוטל. הסיבה הכי נפוצה: אפליקציית ה־OAuth נשארה במצב <em>Testing</em>, ואז גוגל מבטלת את הטוקן אחרי 7 ימים.</p>
+        <p>חזור לשלב 3, לחץ <strong>Publish app</strong>, ואז הרץ שוב <code>npm run auth</code> ועדכן את ה־secret.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>זום מחזיר 401 או «Invalid access token»</summary>
+      <div class="answer">
+        <p>בדרך כלל האפליקציה לא הופעלה. חזור ללשונית <strong>Activation</strong> וודא שהיא Activated.</p>
+        <p>אם היא כן פעילה — חסרה הרשאה. הוסף אותה בלשונית Scopes, ואז <strong>הפעל מחדש</strong> את האפליקציה; שינוי הרשאות לא נכנס לתוקף בלעדיו.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>ההרצאה הסתיימה ולא קרה כלום</summary>
+      <div class="answer">
+        <p>זום צריך לעבד את ההקלטה לפני שהיא זמינה להורדה — בערך כאורך הפגישה. הריצה השעתית הבאה תאסוף אותה. בלוג תראה «no downloadable files yet».</p>
+        <p>אם עברו כמה שעות: ודא שההקלטה נשמרה <strong>לענן</strong> ולא מקומית, ושהיא לא ישנה יותר מ־<code>LOOKBACK_DAYS</code>.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>הגיעו וידאו ואודיו, אבל אין תמלול</summary>
+      <div class="answer">
+        <p><em>Create audio transcript</em> לא היה מסומן בזמן ההרצאה. תקן בשלב 1 — זה יחול על ההרצאות הבאות. את התמלול של ההרצאה שכבר עברה אי אפשר להשלים.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>אין קובץ <code>audio.m4a</code> נפרד</summary>
+      <div class="answer">
+        <p>אותו סיפור עם <em>Record an audio only file</em> בהגדרות ההקלטה. הווידאו כמובן כולל את הפסקול בכל מקרה.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>האוטומציה עבדה חודשיים ואז נעצרה</summary>
+      <div class="answer">
+        <p>GitHub משבית workflows מתוזמנים אחרי <strong>60 יום ללא פעילות במאגר</strong>. תקבל על זה מייל.</p>
+        <p>היכנס ללשונית Actions ולחץ על כפתור ההפעלה מחדש, או דחוף commit כלשהו — זה מאפס את השעון.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>הריצה נכשלה — ההקלטה בסכנה?</summary>
+      <div class="answer">
+        <p>לא. שום דבר לא נמחק מזום אלא אם כל קובץ עבר השוואת MD5 מול העותק בדרייב. כישלון משאיר את המקור בזום, מסמן את הריצה כנכשלת (ואתה מקבל מייל), והריצה הבאה ממשיכה מאיפה שנעצרה.</p>
+        <p>וגם כשכן נמחק — זה לסל המיחזור של זום, עם 30 יום לשחזור.</p>
+      </div>
+    </details>
+  </section>
+
+  <footer>
+    הקוד ב־<code>~/Desktop/zoom-to-drive</code>. <code>npm test</code> מריץ 29
+    בדיקות מקצה לקצה מול שרתי דמה — בלי צורך בשום מפתח.
+  </footer>
+
+</div>
