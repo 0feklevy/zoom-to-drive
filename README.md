@@ -8,10 +8,18 @@ Runs hourly on GitHub Actions. Free. No server, and your Mac does not need to
 be on.
 
 ```
-Zoom cloud ──► download + MD5 ──► Drive (dated folder) ──► verify MD5 ──┐
-                                                                        │
-   WhatsApp ◄── folder link ◄── trash the Zoom original ◄───────────────┘
+today   Zoom cloud ──► download + MD5 ──► Drive (dated folder) ──► verify MD5
+                                                    │
+                                                    └──► WhatsApp: folder link
+
++14d    re-verify from scratch ──► all checks pass? ──► trash the Zoom original
+                                          │
+                                          └── any check fails ──► keep it, alert
 ```
+
+Backup and deletion are deliberately separate. A lecture is copied and verified
+the day it happens; the Zoom original is not touched for another two weeks, and
+only then after being re-proved byte-for-byte.
 
 ---
 
@@ -72,21 +80,24 @@ Short version:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DELETE_FROM_ZOOM` | `false` | Trash the Zoom copy once Drive is verified |
+| `DELETE_FROM_ZOOM` | `false` | Master switch for deletion |
+| `QUARANTINE_DAYS` | `14` | Days a verified backup must age before deletion |
+| `DEEP_VERIFY` | `true` | Re-download from Zoom and compare MD5 before deleting |
+| `MAX_DELETES_PER_RUN` | `10` | Spreads a backlog across runs |
 | `SHARE_FOLDER` | `true` | Dated folders get "anyone with the link can view" |
-| `LOOKBACK_DAYS` | `14` | How far back to scan (Zoom caps at 30) |
+| `LOOKBACK_DAYS` | `14` | How far back to scan |
 | `MIN_DURATION_MINUTES` | `0` | Ignore recordings shorter than this |
 | `TIMEZONE` | `Asia/Jerusalem` | Timezone for folder dates |
 
-Leave `DELETE_FROM_ZOOM` off until you have watched one real lecture make the
-trip and confirmed the files play in Drive.
+`DELETE_FROM_ZOOM=true` does not mean "delete now". It means "allow deletion of
+things that already cleared the quarantine".
 
 ---
 
 ## Running it
 
 ```bash
-npm test        # 36 end-to-end tests against mocked APIs, no credentials needed
+npm test        # 58 end-to-end tests against mocked APIs, no credentials needed
 npm run sync    # a real run, reading .env
 npm run dry-run # list what would move, change nothing
 ```
@@ -101,7 +112,7 @@ checkbox on the manual trigger.
 
 ## How it protects your recordings
 
-The order of operations is the whole point:
+**On the day of the lecture:**
 
 1. Download from Zoom to disk, hashing the stream as it arrives.
 2. Compare the received byte count against the size Zoom reported. A truncated
@@ -109,18 +120,33 @@ The order of operations is the whole point:
 3. Upload to Drive in 32 MB resumable chunks, so a dropped connection retries
    from where Google says it actually stopped rather than restarting.
 4. Read the file back from Drive and compare **Drive's own MD5** against the
-   hash computed during download.
-5. Only if every file in the lecture clears steps 2–4 does anything get deleted
-   from Zoom — and deletion means Zoom's trash, recoverable for 30 days, never
-   a permanent delete.
+   hash computed during download. That MD5 is then stored on the Drive file
+   itself, which is what makes step 7 possible weeks later.
+5. Mark the folder verified and stamp the time. **Nothing is deleted.**
 
-If any file fails, nothing is deleted, the job exits non-zero so GitHub emails
-you, and the next run picks up where it stopped. A half-uploaded file from a
-failed attempt is replaced rather than duplicated.
+**Two weeks later**, `reap.js` revisits the folder and re-establishes every
+fact from scratch — it trusts nothing recorded earlier:
 
-Reruns are safe. Each lecture folder carries its Zoom meeting UUID in Drive
-`appProperties`, which is how a later run recognises work it already did — no
-database, no state file to lose.
+6. The Drive folder still exists, is not in the trash, still has a parent.
+   Zoom still lists the recording. Drive holds at least as many files as Zoom
+   does. Every file Zoom has is present in Drive under the expected name, at
+   the expected byte count, and its checksum still equals the one recorded at
+   upload — proving it has not been swapped or corrupted while it sat there.
+7. With `DEEP_VERIFY` on, each file is downloaded from Zoom **again** and
+   re-hashed against the Drive copy. This is the only check that proves the two
+   are identical *today* rather than identical when first written.
+
+Only if all of that passes is the Zoom original removed — to Zoom's trash,
+recoverable for 30 days, never a permanent delete.
+
+Any failure at any point: nothing is deleted, the Zoom original stays, the job
+exits non-zero so GitHub emails you, and WhatsApp gets an alert naming what
+failed. The next run retries from where it stopped.
+
+Reruns are safe. Each lecture folder carries its Zoom meeting UUID and its
+lifecycle state (`uploading` → `done` → `reaped`) in Drive `appProperties`,
+which is how a later run knows what it already did — no database, no state file
+to lose.
 
 ---
 
@@ -172,3 +198,33 @@ database, no state file to lose.
 - **A recording still processing in Zoom is skipped**, not failed. Zoom takes
   roughly as long as the meeting to produce the files. The next hourly run
   collects it.
+
+---
+
+## Running unattended
+
+The point is that you never have to check. What makes that true:
+
+- **It tells you when something is wrong.** Every run pushes one WhatsApp
+  message carrying whatever mattered: new lecture links, deletions performed,
+  verifications that failed, transfers that failed, and health warnings. A
+  crash sends its own alert. If `CALLMEBOT_*` is unset, none of this reaches
+  you and the automation is running blind — the health check says so.
+- **It watches its own runway.** Drive headroom is checked every run and
+  estimates how many more lectures fit. Lecture video is ~300 MB apiece and a
+  free Google account is 15 GB shared with Gmail and Photos, so this is the
+  most likely way the whole thing eventually stops.
+- **It keeps itself enabled.** `keepalive.yml` commits once a month, which
+  resets GitHub's 60-day inactivity timer before it can disable the schedule.
+- **It notices silent gaps.** No transcripts across every recording means
+  Zoom's *Audio transcript* setting is off — nothing errors, the files simply
+  never exist, so the health check calls it out.
+
+What it cannot detect for you:
+
+- **A Google OAuth app left in "Testing".** Google then expires the refresh
+  token every 7 days and the automation dies with `invalid_grant`. You will get
+  the crash alert, but the fix is to set the consent screen to *In production*.
+- **Zoom cloud storage filling up.** A two-week hold means recordings occupy
+  Zoom for two weeks longer than before. If Zoom runs out, it stops recording
+  new meetings — upstream of anything this code can see.

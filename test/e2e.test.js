@@ -113,6 +113,13 @@ function startMock(state) {
       return send(204);
     }
 
+    if (p === '/drive/v3/about') {
+      return send(200, {
+        user: { emailAddress: 'awescience2025@example.com' },
+        storageQuota: state.quota || { limit: String(15 * 1024 ** 3), usage: String(2 * 1024 ** 3) },
+      });
+    }
+
     // ---- Google OAuth ----
     if (p === '/google-oauth/token') {
       const body = await readBody(req);
@@ -159,7 +166,13 @@ function startMock(state) {
 
       const id = `f${state.nextId++}`;
       const stored = state.corruptUploads ? Buffer.concat([session.received, Buffer.from('x')]) : session.received;
-      state.files.set(id, { id, name: session.name, parents: session.parents, bytes: stored });
+      state.files.set(id, {
+        id,
+        name: session.name,
+        parents: session.parents,
+        appProperties: session.appProperties,
+        bytes: stored,
+      });
       return send(200, { id, name: session.name, size: String(stored.length), md5Checksum: md5(stored) });
     }
 
@@ -210,7 +223,12 @@ function startMock(state) {
     }
     if (p.match(/^\/drive\/v3\/files\/[^/]+$/) && req.method === 'PATCH') {
       const f = state.files.get(p.split('/').pop());
-      Object.assign(f, JSON.parse((await readBody(req)).toString()));
+      const body = JSON.parse((await readBody(req)).toString());
+      // Drive merges appProperties on patch rather than replacing the map;
+      // getting this wrong here would hide a real bug in the reaper.
+      const { appProperties, ...rest } = body;
+      Object.assign(f, rest);
+      if (appProperties) f.appProperties = { ...f.appProperties, ...appProperties };
       return send(200, { id: f.id });
     }
     if (p.match(/^\/drive\/v3\/files\/[^/]+$/) && req.method === 'GET') {
@@ -219,6 +237,9 @@ function startMock(state) {
       return send(200, {
         id: f.id,
         name: f.name,
+        trashed: Boolean(f.trashed),
+        parents: f.parents,
+        appProperties: f.appProperties,
         size: f.bytes ? String(f.bytes.length) : undefined,
         md5Checksum: f.bytes ? md5(f.bytes) : undefined,
       });
@@ -343,9 +364,18 @@ scenarios.push(async () => {
     assert.equal(folder.appProperties.status, 'done');
     assert.equal(folder.appProperties.zoomUuid, '/abc123==//xyz');
   });
-  await test('trashed the Zoom recording with a correctly encoded UUID', () => {
-    assert.equal(state.trashedMeetings.length, 1);
-    assert.equal(state.trashedMeetings[0], encodeURIComponent('/abc123==//xyz'));
+  await test('did NOT delete from Zoom — the hold has not expired', () => {
+    assert.deepEqual(state.trashedMeetings, []);
+  });
+  await test('started the quarantine clock', () => {
+    const dayF = [...state.files.values()].find((f) => f.appProperties?.zoomUuid);
+    assert.ok(dayF.appProperties.verifiedAt, 'no verifiedAt recorded');
+    assert.ok(Date.now() - Date.parse(dayF.appProperties.verifiedAt) < 60_000);
+  });
+  await test('recorded each file\'s source MD5 for later re-checking', () => {
+    const vid = [...state.files.values()].find((f) => f.name === 'video.mp4');
+    assert.equal(vid.appProperties.srcMd5, md5(VIDEO));
+    assert.equal(vid.appProperties.srcSize, String(VIDEO.length));
   });
   await test('shared the dated folder, not the root or the year', () => {
     const dayF = [...state.files.values()].find((f) => f.appProperties?.zoomUuid);
@@ -375,7 +405,11 @@ scenarios.push(async () => {
   await test('exits non-zero so the run is visibly failed', () => assert.equal(code, 1, out));
   await test('reports a checksum mismatch', () => assert.match(out, /Checksum mismatch|Size mismatch/));
   await test('left the recording in Zoom', () => assert.deepEqual(state.trashedMeetings, []));
-  await test('did not send a WhatsApp message', () => assert.equal(state.whatsapp, undefined));
+  await test('alerted on WhatsApp instead of sending a success link', () => {
+    assert.ok(state.whatsapp, 'no alert sent');
+    assert.match(state.whatsapp, /העברות נכשלו/);
+    assert.ok(!state.whatsapp.includes('קישור להקלטה של היום'), state.whatsapp);
+  });
 });
 
 scenarios.push(async () => {
@@ -436,8 +470,8 @@ scenarios.push(async () => {
     assert.equal(md5(v.bytes), md5(VIDEO));
   });
   await test('deleted the stale copies', () => assert.ok(state.driveDeletes > 0));
-  await test('only trashed from Zoom after the clean run', () =>
-    assert.equal(state.trashedMeetings.length, 1));
+  await test('never touched Zoom — the hold is still running', () =>
+    assert.deepEqual(state.trashedMeetings, []));
 });
 
 scenarios.push(async () => {
@@ -452,7 +486,190 @@ scenarios.push(async () => {
   await test('exits 0', () => assert.equal(code, 0, out));
   await test('kept the Zoom recording', () => assert.deepEqual(state.trashedMeetings, []));
   await test('shared by default, as requested', () => assert.equal(state.permissions.length, 1));
-  await test('warned that deletion is off', () => assert.match(out, /kept in Zoom/));
+  await test('reports that deletion is disabled', () =>
+    assert.match(out, /Retention: 14-day hold, deletion disabled/));
+});
+
+// Rewinds the quarantine clock on every backed-up folder, so the reaper
+// behaves as if the hold had genuinely elapsed.
+function ageFolders(state, days) {
+  const when = new Date(Date.now() - days * 86_400_000).toISOString();
+  let n = 0;
+  for (const f of state.files.values()) {
+    if (f.appProperties?.status === 'done') {
+      f.appProperties.verifiedAt = when;
+      n++;
+    }
+  }
+  return n;
+}
+
+scenarios.push(async () => {
+  console.log('\nQuarantine — held for 14 days, then verified and deleted');
+  const state = makeState();
+  const server = await startMock(state);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  process.env.MOCK_BASE = base;
+
+  const first = await runSync(base, { DELETE_FROM_ZOOM: 'true' });
+  await test('backed up but did not delete on day 0', () => {
+    assert.equal(first.code, 0, first.out);
+    assert.deepEqual(state.trashedMeetings, []);
+  });
+
+  // Day 13 — one day short.
+  ageFolders(state, 13);
+  const day13 = await runSync(base, { DELETE_FROM_ZOOM: 'true' });
+  await test('still holding at day 13', () => {
+    assert.equal(day13.code, 0, day13.out);
+    assert.deepEqual(state.trashedMeetings, []);
+    assert.match(day13.out, /1 day\(s\) left/);
+  });
+
+  // Day 15 — past the hold.
+  ageFolders(state, 15);
+  const day15 = await runSync(base, { DELETE_FROM_ZOOM: 'true' });
+  server.close();
+
+  await test('deleted at day 15', () => {
+    assert.equal(day15.code, 0, day15.out);
+    assert.equal(state.trashedMeetings.length, 1);
+    assert.equal(state.trashedMeetings[0], encodeURIComponent('/abc123==//xyz'));
+  });
+  await test('ran every verification check before deleting', () => {
+    for (const expected of [
+      /✓ folder exists in Drive/,
+      /✓ Zoom still lists the recording/,
+      /✓ file count/,
+      /✓ every Zoom file present in Drive/,
+      /✓ every size matches Zoom/,
+      /✓ every checksum intact/,
+      /✓ deep verify: video\.mp4/,
+      /✓ deep verify: audio\.m4a/,
+      /✓ deep verify: transcript\.vtt/,
+    ]) {
+      assert.match(day15.out, expected, `missing check: ${expected}`);
+    }
+  });
+  await test('marked the folder reaped so it is not revisited', () => {
+    const dayF = [...state.files.values()].find((f) => f.appProperties?.zoomUuid);
+    assert.equal(dayF.appProperties.status, 'reaped');
+    assert.ok(dayF.appProperties.reapedAt);
+  });
+});
+
+scenarios.push(async () => {
+  console.log('\nQuarantine expired but Drive copy damaged — refuses to delete');
+  const state = makeState();
+  const server = await startMock(state);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  process.env.MOCK_BASE = base;
+
+  await runSync(base, { DELETE_FROM_ZOOM: 'true' });
+  ageFolders(state, 20);
+
+  // Someone deletes the video out of Drive during the hold.
+  const vid = [...state.files.values()].find((f) => f.name === 'video.mp4');
+  state.files.delete(vid.id);
+
+  const after = await runSync(base, { DELETE_FROM_ZOOM: 'true' });
+  server.close();
+
+  await test('exits non-zero so you hear about it', () => assert.equal(after.code, 1, after.out));
+  await test('refused to delete from Zoom', () => assert.deepEqual(state.trashedMeetings, []));
+  await test('named the missing file', () => assert.match(after.out, /missing from Drive/));
+  await test('left the folder as done, not reaped', () => {
+    const dayF = [...state.files.values()].find((f) => f.appProperties?.zoomUuid);
+    assert.equal(dayF.appProperties.status, 'done');
+  });
+});
+
+scenarios.push(async () => {
+  console.log('\nDrive copy silently corrupted during the hold — deep verify catches it');
+  const state = makeState();
+  const server = await startMock(state);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  process.env.MOCK_BASE = base;
+
+  await runSync(base, { DELETE_FROM_ZOOM: 'true' });
+  ageFolders(state, 20);
+
+  // Bit rot: same length, one byte flipped, recorded srcMd5 unchanged.
+  const aud = [...state.files.values()].find((f) => f.name === 'audio.m4a');
+  aud.bytes = Buffer.from(aud.bytes);
+  aud.bytes[0] ^= 0xff;
+
+  const after = await runSync(base, { DELETE_FROM_ZOOM: 'true' });
+  server.close();
+
+  await test('exits non-zero', () => assert.equal(after.code, 1, after.out));
+  await test('refused to delete from Zoom', () => assert.deepEqual(state.trashedMeetings, []));
+  await test('reported the checksum drift', () => assert.match(after.out, /checksum drifted/));
+});
+
+scenarios.push(async () => {
+  console.log('\nBacklog with no verifiedAt — clock starts, nothing deleted yet');
+  const state = makeState();
+  const server = await startMock(state);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  process.env.MOCK_BASE = base;
+
+  await runSync(base, { DELETE_FROM_ZOOM: 'true' });
+
+  // Simulate folders written by the pre-quarantine version of the code.
+  let stripped = 0;
+  for (const f of state.files.values()) {
+    if (f.appProperties?.status === 'done') {
+      delete f.appProperties.verifiedAt;
+      stripped++;
+    }
+  }
+
+  const after = await runSync(base, { DELETE_FROM_ZOOM: 'true' });
+  server.close();
+
+  await test('found the legacy folder', () => assert.equal(stripped, 1));
+  await test('started the hold instead of deleting immediately', () => {
+    assert.equal(after.code, 0, after.out);
+    assert.deepEqual(state.trashedMeetings, []);
+    assert.match(after.out, /hold started, eligible in 14 days/);
+  });
+  await test('stamped verifiedAt so the clock is now running', () => {
+    const dayF = [...state.files.values()].find((f) => f.appProperties?.zoomUuid);
+    assert.ok(dayF.appProperties.verifiedAt);
+  });
+});
+
+scenarios.push(async () => {
+  console.log('\nHealth checks — surfaces what would otherwise fail silently');
+  const state = makeState();
+  state.quota = { limit: String(15 * 1024 ** 3), usage: String(14.7 * 1024 ** 3) };
+  // Video and audio only — the shape you get when Zoom's audio transcript
+  // setting was never switched on.
+  state.meetings = () => [
+    makeMeeting({
+      uuid: 'no-vtt',
+      id: 9,
+      topic: 'הרצאה בלי תמלול',
+      start_time: '2026-08-14T18:30:00Z',
+      only: ['rec-audio'],
+    }),
+  ];
+  const server = await startMock(state);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  process.env.MOCK_BASE = base;
+  const { out } = await runSync(base);
+  server.close();
+
+  await test('reports Drive headroom', () => assert.match(out, /Drive storage: 14\.\d+ \/ 15\.00 GB/));
+  await test('warns when Drive is nearly full', () => assert.match(out, /דרייב|מקום בדרייב/));
+  await test('notices there are no transcripts', () =>
+    assert.match(out, /Transcripts: none|אין תמלולים/));
+  await test('states the retention posture', () =>
+    assert.match(out, /Retention: 14-day hold, deletion disabled, deep verify on/));
+  await test('warning reached WhatsApp, not just the log', () => {
+    assert.ok(state.whatsapp?.includes('דרייב'), state.whatsapp);
+  });
 });
 
 scenarios.push(async () => {
@@ -481,7 +698,8 @@ scenarios.push(async () => {
     assert.equal(years.length, 1);
     assert.equal(years[0].name, '2026');
   });
-  await test('both trashed from Zoom', () => assert.equal(state.trashedMeetings.length, 2));
+  await test('both held in Zoom, neither deleted', () =>
+    assert.deepEqual(state.trashedMeetings, []));
   await test('one WhatsApp message lists both', () => {
     assert.ok(state.whatsapp?.startsWith('קישורים להקלטות:'), state.whatsapp);
     assert.ok(state.whatsapp.includes('3.5.2026'), state.whatsapp);

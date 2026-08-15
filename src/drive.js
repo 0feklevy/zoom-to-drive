@@ -125,6 +125,28 @@ export async function ensureYearFolder(rootId, year) {
   return createFolder(year, rootId, { zoomToDriveYear: year });
 }
 
+/** Every lecture folder in a given lifecycle state: 'uploading', 'done', 'reaped'. */
+export async function findFoldersByStatus(status) {
+  const q =
+    `mimeType='${FOLDER_MIME}' and trashed=false and ` +
+    `appProperties has { key='status' and value='${escapeQuery(status)}' }`;
+  const out = [];
+  let pageToken = '';
+  do {
+    const qs = new URLSearchParams({
+      q,
+      fields: 'nextPageToken, files(id,name,appProperties,parents,trashed)',
+      pageSize: '200',
+    });
+    if (pageToken) qs.set('pageToken', pageToken);
+    const res = await driveFetch(`${FILES}?${qs}`);
+    const json = await res.json();
+    out.push(...(json.files || []));
+    pageToken = json.nextPageToken || '';
+  } while (pageToken);
+  return out;
+}
+
 export async function findFolderByName(parentId, name) {
   const q =
     `mimeType='${FOLDER_MIME}' and trashed=false and ` +
@@ -145,7 +167,7 @@ export async function updateAppProperties(fileId, appProperties) {
 export async function listChildren(folderId) {
   const qs = new URLSearchParams({
     q: `'${escapeQuery(folderId)}' in parents and trashed=false`,
-    fields: 'files(id,name,size,md5Checksum)',
+    fields: 'files(id,name,size,md5Checksum,appProperties)',
     pageSize: '200',
   });
   const res = await driveFetch(`${FILES}?${qs}`);
@@ -156,6 +178,23 @@ export async function listChildren(folderId) {
 export async function getFile(fileId, fields = 'id,name,size,md5Checksum,webViewLink') {
   const res = await driveFetch(`${FILES}/${fileId}?fields=${encodeURIComponent(fields)}`);
   return res.json();
+}
+
+/** Drive storage headroom. A full Drive fails every upload from then on. */
+export async function getStorageQuota() {
+  const res = await driveFetch(`${GAPI}/drive/v3/about?fields=storageQuota,user(emailAddress)`);
+  const json = await res.json();
+  const q = json.storageQuota || {};
+  const limit = Number(q.limit || 0);
+  const usage = Number(q.usage || 0);
+  return {
+    email: json.user?.emailAddress || '',
+    limit,
+    usage,
+    free: limit ? limit - usage : Infinity,
+    percentUsed: limit ? (usage / limit) * 100 : 0,
+    unlimited: !limit,
+  };
 }
 
 export async function deleteFile(fileId) {
@@ -175,7 +214,7 @@ export async function shareAnyoneReader(fileId) {
  * a single network blip loses the whole transfer; chunks let a failure retry
  * from where Google says it actually stopped.
  */
-export async function uploadFile({ localPath, name, parentId, mimeType, size }) {
+export async function uploadFile({ localPath, name, parentId, mimeType, size, appProperties }) {
   if (size === 0) throw new Error(`Refusing to upload a zero-byte file: ${name}`);
 
   const token = await driveToken();
@@ -187,7 +226,7 @@ export async function uploadFile({ localPath, name, parentId, mimeType, size }) 
       'X-Upload-Content-Type': mimeType,
       'X-Upload-Content-Length': String(size),
     },
-    body: JSON.stringify({ name, parents: [parentId] }),
+    body: JSON.stringify({ name, parents: [parentId], ...(appProperties ? { appProperties } : {}) }),
   });
   if (!init.ok) {
     throw new Error(`Upload session failed (${init.status}): ${await init.text()}`);

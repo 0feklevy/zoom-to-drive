@@ -53,6 +53,19 @@ export const config = {
   // Israel is the previous day in UTC and would land in the wrong folder.
   timezone: opt('TIMEZONE', 'Asia/Jerusalem'),
 
+  // Nothing is deleted from Zoom until this many days have passed since the
+  // backup was verified. The clock starts when a folder is first marked done.
+  quarantineDays: int('QUARANTINE_DAYS', 14),
+
+  // At deletion time, re-download every file from Zoom and compare its MD5
+  // against the copy sitting in Drive. Costs bandwidth; it is the only check
+  // that proves the two are still byte-identical rather than merely plausible.
+  deepVerify: bool('DEEP_VERIFY', true),
+
+  // Deleting the whole backlog in one job would blow the runner's time limit
+  // when deep verify is on. Spread it over consecutive hourly runs instead.
+  maxDeletesPerRun: int('MAX_DELETES_PER_RUN', 10),
+
   // Off by default. Turn it on only after a successful test run.
   // Deletion sends the recording to Zoom's trash (recoverable for 30 days),
   // never a permanent delete.

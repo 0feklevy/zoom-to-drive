@@ -41,9 +41,13 @@ jobs:
           CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
           CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
 
-          # Safety switch. Leave unset until a real run has proved itself,
-          # then set the DELETE_FROM_ZOOM repository variable to true.
+          # Master switch for deletion. Even when true, nothing is removed
+          # until a recording has sat verified in Drive for QUARANTINE_DAYS
+          # and passed the full re-verification in reap.js.
           DELETE_FROM_ZOOM: ${{ vars.DELETE_FROM_ZOOM }}
+          QUARANTINE_DAYS: ${{ vars.QUARANTINE_DAYS || '14' }}
+          DEEP_VERIFY: ${{ vars.DEEP_VERIFY || 'true' }}
+          MAX_DELETES_PER_RUN: ${{ vars.MAX_DELETES_PER_RUN || '10' }}
           # Leave off unless you want lecture folders readable by anyone with
           # the link. See the security notes in README.md before enabling.
           SHARE_FOLDER: ${{ vars.SHARE_FOLDER }}

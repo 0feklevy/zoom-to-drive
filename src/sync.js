@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { config, assertConfig } from './config.js';
-import { listRecordings, downloadRecordingFile, trashRecording } from './zoom.js';
+import { listRecordings, downloadRecordingFile } from './zoom.js';
 import {
   findFolderByZoomUuid,
   ensureRootFolder,
@@ -19,6 +19,8 @@ import {
   driveToken,
 } from './drive.js';
 import { sendWhatsApp, buildMessage } from './notify.js';
+import { reap } from './reap.js';
+import { runHealthChecks } from './health.js';
 
 const TEMP_DIR = process.env.RUNNER_TEMP || tmpdir();
 
@@ -151,6 +153,16 @@ function transferable(meeting) {
   );
 }
 
+/**
+ * The single source of truth for what each file is called in Drive. Both the
+ * transfer pass and the deletion pass go through this, so two weeks later the
+ * reaper looks for exactly the names that were written.
+ */
+export function assignNames(meeting) {
+  const used = new Set();
+  return transferable(meeting).map((file) => ({ name: fileNameFor(file, used), file }));
+}
+
 async function processMeeting(meeting, rootFolderId) {
   const date = localDate(meeting.start_time);
   const topic = sanitize(meeting.topic);
@@ -239,6 +251,9 @@ async function processMeeting(meeting, rootFolderId) {
         parentId: folder.id,
         mimeType: MIME_BY_EXT[ext] || 'application/octet-stream',
         size: bytes,
+        // Recorded so the deletion pass, weeks later, can prove the file in
+        // Drive is still the exact bytes that were verified against Zoom.
+        appProperties: { srcMd5: md5, srcSize: String(bytes) },
       });
 
       // The verification the whole design hangs on: read the file back from
@@ -259,22 +274,21 @@ async function processMeeting(meeting, rootFolderId) {
     }
   }
 
+  // verifiedAt starts the quarantine clock. Deletion from Zoom is not this
+  // pass's job at all — see reap.js, which revisits this folder once the hold
+  // has expired and re-proves the backup before touching the original.
   await updateAppProperties(folder.id, {
     zoomUuid: meeting.uuid,
     zoomMeetingId: String(meeting.id ?? ''),
     status: 'done',
+    verifiedAt: new Date().toISOString(),
   });
 
   if (config.shareFolder) {
     await shareAnyoneReader(folder.id);
   }
 
-  if (config.deleteFromZoom) {
-    await trashRecording(meeting.uuid);
-    console.log('  🗑  moved to Zoom trash (recoverable for 30 days)');
-  } else {
-    console.log('  ⚠  kept in Zoom — set DELETE_FROM_ZOOM=true once you trust the run');
-  }
+  console.log(`  ✓ backed up — Zoom copy held for ${config.quarantineDays} more days`);
 
   return {
     topic: meeting.topic || topic,
@@ -321,20 +335,50 @@ async function main() {
     console.log('');
   }
 
-  if (completed.length) {
-    await sendWhatsApp(buildMessage(completed));
-  }
+  // Deletion is a separate pass over everything ever backed up, not just what
+  // moved today — a lecture from two weeks ago becomes eligible on a day when
+  // nothing new was recorded at all.
+  const meetingsByUuid = new Map(meetings.map((m) => [m.uuid, m]));
+  const reaped = await reap(meetingsByUuid, assignNames);
 
-  console.log('─'.repeat(50));
+  const health = await runHealthChecks({ meetings, transferred: completed.length });
+
+  console.log('\n' + '─'.repeat(52));
   console.log(`Transferred: ${completed.length} | Failed: ${failures.length}`);
+  console.log(
+    `Quarantine: ${reaped.started} started, ${reaped.waiting} waiting, ` +
+      `${reaped.deleted} deleted, ${reaped.blocked} blocked`,
+  );
+  for (const line of health.lines) console.log(line);
   for (const f of failures) console.log(`  ✗ ${f.topic}: ${f.error}`);
+  // Warnings go to the log as well as to WhatsApp — the run log is where you
+  // look when you are already suspicious, and it must not be the poorer view.
+  for (const w of health.warnings) console.log(w);
 
-  // A failed transfer must fail the job so GitHub emails you about it —
-  // silence would look identical to a week with no lectures.
-  if (failures.length) process.exitCode = 1;
+  // One message per run, carrying whatever actually matters. Anything that
+  // needs your attention has to arrive here — a warning only written to a log
+  // nobody opens is the same as no warning at all.
+  const parts = [];
+  if (completed.length) parts.push(buildMessage(completed));
+  if (reaped.deleted) parts.push(`🗑 נמחקו מזום ${reaped.deleted} הקלטות ישנות (אחרי אימות מלא)`);
+  if (reaped.blocked) {
+    parts.push(`❌ ${reaped.blocked} הקלטות לא נמחקו — האימות נכשל, המקור בזום נשמר`);
+  }
+  if (failures.length) {
+    parts.push(`❌ ${failures.length} העברות נכשלו:\n` + failures.map((f) => `• ${f.topic}`).join('\n'));
+  }
+  parts.push(...health.warnings);
+
+  if (parts.length) await sendWhatsApp(parts.join('\n\n'));
+
+  // Failing the job is what makes GitHub email you. Silence and success look
+  // identical from the outside, so anything wrong must exit non-zero.
+  if (failures.length || reaped.blocked) process.exitCode = 1;
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error(err.stack || err.message);
+  // A crash is exactly the case where you would otherwise never find out.
+  await sendWhatsApp(`🚨 האוטומציה של זום נכשלה:\n${String(err.message).slice(0, 300)}`).catch(() => {});
   process.exit(1);
 });
