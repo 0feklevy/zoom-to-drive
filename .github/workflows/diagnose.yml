@@ -1,0 +1,32 @@
+# Read-only reconciliation of Zoom against Drive. Writes nothing, deletes
+# nothing. Run it whenever you want proof rather than reassurance.
+name: Diagnose
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Reconcile Zoom against Drive
+        run: node scripts/diagnose.js
+        env:
+          ZOOM_ACCOUNT_ID: ${{ secrets.ZOOM_ACCOUNT_ID }}
+          ZOOM_CLIENT_ID: ${{ secrets.ZOOM_CLIENT_ID }}
+          ZOOM_CLIENT_SECRET: ${{ secrets.ZOOM_CLIENT_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          LOOKBACK_DAYS: ${{ vars.LOOKBACK_DAYS || '14' }}
+          QUARANTINE_DAYS: ${{ vars.QUARANTINE_DAYS || '14' }}
+          DELETE_FROM_ZOOM: ${{ vars.DELETE_FROM_ZOOM }}
+          DRIVE_ROOT_FOLDER_NAME: ${{ vars.DRIVE_ROOT_FOLDER_NAME || 'הקלטות הרצאות' }}
+          TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Jerusalem' }}

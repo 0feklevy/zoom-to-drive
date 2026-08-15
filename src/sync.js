@@ -19,6 +19,7 @@ import {
   driveToken,
 } from './drive.js';
 import { sendWhatsApp, buildMessage } from './notify.js';
+import { safeExt, fileNameFor, transferable, assignNames } from './naming.js';
 import { reap } from './reap.js';
 import { runHealthChecks } from './health.js';
 
@@ -33,31 +34,7 @@ const MIME_BY_EXT = {
   csv: 'text/csv',
 };
 
-const BASE_NAME_BY_TYPE = {
-  MP4: 'video',
-  M4A: 'audio',
-  TRANSCRIPT: 'transcript',
-  CC: 'captions',
-  CHAT: 'chat',
-  SUMMARY: 'summary',
-  TIMELINE: 'timeline',
-  CLOSED_CAPTION: 'captions',
-};
-
 const bytesToMb = (n) => (Number(n) / 1024 / 1024).toFixed(1);
-
-// file_extension, file_type and recording_type all come from Zoom's response
-// and both end up in a filename and a temp path. Constrain them so a hostile
-// or malformed value cannot climb out of the temp directory.
-const safeExt = (value) => {
-  const v = String(value || '').toLowerCase();
-  return /^[a-z0-9]{1,8}$/.test(v) ? v : 'bin';
-};
-
-const slug = (value) => {
-  const v = String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  return v.slice(0, 40) || 'file';
-};
 
 /** Strips characters Drive dislikes and keeps folder names a sane length. */
 function sanitize(name) {
@@ -112,24 +89,6 @@ function localTime(isoString) {
   }).format(new Date(isoString));
 }
 
-/** video.mp4, audio.m4a, transcript.vtt — with suffixes when Zoom sends several of a kind. */
-function fileNameFor(file, used) {
-  const ext = safeExt(file.file_extension);
-  let base = BASE_NAME_BY_TYPE[file.file_type] || slug(file.file_type);
-
-  // Zoom can produce more than one MP4 per meeting (speaker view, gallery view,
-  // shared screen). Keep the default view unqualified and label the rest.
-  if (file.file_type === 'MP4' && file.recording_type && file.recording_type !== 'shared_screen_with_speaker_view') {
-    base = `video-${slug(file.recording_type)}`;
-  }
-
-  let name = `${base}.${ext}`;
-  let n = 2;
-  while (used.has(name)) name = `${base}-${n++}.${ext}`;
-  used.add(name);
-  return name;
-}
-
 /**
  * Two lectures on the same day would both want "3.5.2026". The first keeps the
  * plain date; later ones get their start time appended so neither is buried.
@@ -147,21 +106,6 @@ async function uniqueDayFolderName(yearFolderId, dayName, startTime) {
   throw new Error(`Could not find a free folder name for ${dayName}`);
 }
 
-function transferable(meeting) {
-  return (meeting.recording_files || []).filter(
-    (f) => f.download_url && (!f.status || f.status === 'completed') && Number(f.file_size) > 0,
-  );
-}
-
-/**
- * The single source of truth for what each file is called in Drive. Both the
- * transfer pass and the deletion pass go through this, so two weeks later the
- * reaper looks for exactly the names that were written.
- */
-export function assignNames(meeting) {
-  const used = new Set();
-  return transferable(meeting).map((file) => ({ name: fileNameFor(file, used), file }));
-}
 
 async function processMeeting(meeting, rootFolderId) {
   const date = localDate(meeting.start_time);
