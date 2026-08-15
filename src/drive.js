@@ -147,6 +147,24 @@ export async function findFoldersByStatus(status) {
   return out;
 }
 
+/**
+ * Lecture folders sitting in the Drive trash. A trashed backup is invisible to
+ * every other query here, so from the sync's point of view the lecture simply
+ * stopped being backed up — worth naming explicitly rather than reporting as
+ * a mystery.
+ */
+export async function findTrashedLectureFolders() {
+  const q = `mimeType='${FOLDER_MIME}' and trashed=true`;
+  const qs = new URLSearchParams({
+    q,
+    fields: 'files(id,name,appProperties,explicitlyTrashed)',
+    pageSize: '200',
+  });
+  const res = await driveFetch(`${FILES}?${qs}`);
+  const json = await res.json();
+  return (json.files || []).filter((f) => f.appProperties?.zoomUuid);
+}
+
 export async function findFolderByName(parentId, name) {
   const q =
     `mimeType='${FOLDER_MIME}' and trashed=false and ` +

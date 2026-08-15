@@ -9,7 +9,13 @@
  */
 import { config, assertConfig } from '../src/config.js';
 import { listRecordings } from '../src/zoom.js';
-import { driveToken, ensureRootFolder, listChildren, getStorageQuota } from '../src/drive.js';
+import {
+  driveToken,
+  ensureRootFolder,
+  listChildren,
+  getStorageQuota,
+  findTrashedLectureFolders,
+} from '../src/drive.js';
 import { assignNames } from '../src/naming.js';
 
 const gb = (n) => (Number(n) / 1024 ** 3).toFixed(2);
@@ -69,6 +75,12 @@ async function main() {
     }
   }
 
+  const trashed = await findTrashedLectureFolders();
+  const trashedByUuid = new Map(trashed.map((f) => [f.appProperties.zoomUuid, f]));
+  if (trashed.length) {
+    console.log(`\n🗑  ${trashed.length} lecture folder(s) sitting in the Drive trash`);
+  }
+
   const meetings = await listRecordings(config.lookbackDays);
   console.log(`\nZoom cloud    : ${meetings.length} recording(s)\n`);
   console.log('─'.repeat(60));
@@ -105,6 +117,15 @@ async function main() {
       console.log(`  ${localDate(meeting.start_time)} — ${meeting.topic}`);
       console.log(`    uuid ${meeting.uuid}`);
       console.log(`    ${expected.length} file(s), ${mb(total)} MB`);
+
+      const inTrash = trashedByUuid.get(meeting.uuid);
+      if (inTrash) {
+        console.log(
+          `    🗑 CAUSE: its Drive folder "${inTrash.name}" is in the trash` +
+            `${inTrash.explicitlyTrashed ? ' (deleted by hand)' : ''}. ` +
+            'Restore it, or let the next run re-transfer from Zoom.',
+        );
+      }
       // A folder of the right name existing here means the sync lost its
       // appProperties, not that the files were never uploaded.
       const sameName = folders.filter((f) => f.name.startsWith(localDate(meeting.start_time).split('-').reverse().map(Number).join('.')));
