@@ -228,3 +228,18 @@ What it cannot detect for you:
 - **Zoom cloud storage filling up.** A two-week hold means recordings occupy
   Zoom for two weeks longer than before. If Zoom runs out, it stops recording
   new meetings — upstream of anything this code can see.
+
+---
+
+## Checking on it
+
+```
+Actions → Diagnose → Run workflow
+```
+
+Read-only. It walks the Drive tree — not the search index the sync relies on —
+and reconciles it against Zoom, so it can distinguish "never backed up" from
+"backed up, but the sync can no longer see it". It reports which recordings are
+missing or incomplete, which folders ended up in the Drive trash, Drive
+headroom, and where every lecture sits in its quarantine. Exits non-zero if
+anything is unaccounted for.
