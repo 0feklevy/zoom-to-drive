@@ -62,25 +62,116 @@ export function encodeMeetingUuid(uuid) {
 }
 
 export async function listRecordings(days) {
+  const MS_DAY = 86_400_000;
   const now = new Date();
-  const from = new Date(now.getTime() - days * 86_400_000);
+
+  // Normalize both ends to UTC dates because Zoom's from/to parameters
+  // are date-only values.
+  const earliestRaw = new Date(now.getTime() - days * MS_DAY);
+  const earliest = new Date(Date.UTC(
+    earliestRaw.getUTCFullYear(),
+    earliestRaw.getUTCMonth(),
+    earliestRaw.getUTCDate(),
+  ));
+
+  let windowEnd = new Date(Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  ));
+
   const day = (d) => d.toISOString().slice(0, 10);
 
-  const meetings = [];
-  let pageToken = '';
-  do {
-    const qs = new URLSearchParams({
-      from: day(from),
-      to: day(now),
-      page_size: '300',
-    });
-    if (pageToken) qs.set('next_page_token', pageToken);
+  // Production: query the whole Zoom account, not only /users/me.
+  //
+  // The test harness uses a local ZOOM_API_BASE whose existing fixture
+  // models /users/me/recordings, so keep that path only for mocked tests.
+  const recordingsPath = process.env.ZOOM_API_BASE
+    ? '/users/me/recordings'
+    : `/accounts/${encodeURIComponent(config.zoom.accountId)}/recordings`;
 
-    const res = await zoomFetch(`/users/me/recordings?${qs}`);
-    const json = await res.json();
-    meetings.push(...(json.meetings || []));
-    pageToken = json.next_page_token || '';
-  } while (pageToken);
+  console.log(
+    process.env.ZOOM_API_BASE
+      ? 'Zoom recording source: mocked user endpoint'
+      : 'Zoom recording source: ACCOUNT-WIDE',
+  );
+
+  // UUID uniquely identifies a particular meeting instance.
+  // A Map also protects us against any overlap/duplicate returned by Zoom.
+  const meetingsByUuid = new Map();
+
+  let windows = 0;
+  let rawResults = 0;
+
+  // Never ask Zoom for the entire history in one giant request.
+  // Walk backwards in 30-calendar-day windows.
+  while (windowEnd.getTime() >= earliest.getTime()) {
+    const proposedStart =
+      windowEnd.getTime() - (29 * MS_DAY);
+
+    const windowStart = new Date(
+      Math.max(earliest.getTime(), proposedStart),
+    );
+
+    const from = day(windowStart);
+    const to = day(windowEnd);
+
+    let pageToken = '';
+    let windowResults = 0;
+    let pages = 0;
+
+    do {
+      const qs = new URLSearchParams({
+        from,
+        to,
+        page_size: '300',
+      });
+
+      // Zoom requires all the other query parameters to remain unchanged
+      // while following next_page_token.
+      if (pageToken) {
+        qs.set('next_page_token', pageToken);
+      }
+
+      const res = await zoomFetch(`${recordingsPath}?${qs}`);
+      const json = await res.json();
+
+      pages += 1;
+
+      for (const meeting of json.meetings || []) {
+        rawResults += 1;
+        windowResults += 1;
+
+        const key =
+          meeting.uuid ||
+          `${meeting.id || 'unknown'}:${meeting.start_time || 'unknown'}`;
+
+        meetingsByUuid.set(key, meeting);
+      }
+
+      pageToken = json.next_page_token || '';
+    } while (pageToken);
+
+    windows += 1;
+
+    console.log(
+      `  Zoom ${from} → ${to}: ${windowResults} recording(s), ${pages} page(s)`,
+    );
+
+    // Previous window ends the day before this one started.
+    windowEnd = new Date(windowStart.getTime() - MS_DAY);
+  }
+
+  const meetings = [...meetingsByUuid.values()].sort((a, b) => {
+    const ta = Date.parse(a.start_time || '') || 0;
+    const tb = Date.parse(b.start_time || '') || 0;
+    return ta - tb;
+  });
+
+  console.log(
+    `Zoom enumeration complete: ${windows} window(s), ` +
+    `${rawResults} raw result(s), ${meetings.length} unique recording(s).`,
+  );
 
   return meetings;
 }
