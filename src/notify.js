@@ -109,15 +109,37 @@ async function viaGitHubIssue(subject, body) {
     ? `\n\n[Run log](${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID})`
     : '';
 
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'Content-Type': 'application/json',
+  };
+
   try {
+    // An hourly job hitting the same persistent problem would otherwise open
+    // an issue every hour. One open issue per distinct problem is a to-do
+    // list; twenty-four a day is noise you learn to ignore.
+    const open = await fetch(
+      `${base}/repos/${repo}/issues?state=open&labels=zoom-to-drive&per_page=100`,
+      { headers },
+    );
+    if (open.ok) {
+      const existing = (await open.json()).find((i) => i.title === subject);
+      if (existing) {
+        await fetch(`${base}/repos/${repo}/issues/${existing.number}/comments`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ body: `Still happening.\n\n${body}${run}` }),
+        });
+        console.log(`Commented on existing issue #${existing.number}.`);
+        return { channel: 'github', ok: true };
+      }
+    }
+
     const res = await fetch(`${base}/repos/${repo}/issues`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ title: subject, body: `${body}${run}` }),
+      headers,
+      body: JSON.stringify({ title: subject, body: `${body}${run}`, labels: ['zoom-to-drive'] }),
     });
     if (!res.ok) throw new Error(`${res.status}: ${(await res.text()).slice(0, 200)}`);
     console.log('Opened a GitHub issue for this alert.');

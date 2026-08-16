@@ -323,7 +323,10 @@ async function main() {
   }
   parts.push(...health.warnings);
 
-  const severity = failures.length || reaped.blocked || health.warnings.length ? 'alert' : 'info';
+  // Alert level opens a GitHub issue. Reserve it for things that are broken —
+  // a failed transfer, a blocked deletion — not for advisory health warnings,
+  // which would turn a standing condition into an issue every hour.
+  const severity = failures.length || reaped.blocked ? 'alert' : 'info';
   if (parts.length) await notify(parts.join('\n\n'), subjectFor(completed, reaped, failures, health), severity);
 
   // Failing the job is what makes GitHub email you. Silence and success look
