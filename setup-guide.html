@@ -726,25 +726,68 @@ npm run auth</code></pre>
     <div class="step-num">5</div>
     <div class="step-head">
       <div class="tags">
-        <span class="chip bot">CallMeBot</span>
-        <span class="dur">2 דקות</span>
+        <span class="chip google">Gmail</span>
+        <span class="dur">3 דקות</span>
       </div>
-      <h2>ערוץ הוואטסאפ</h2>
+      <h2>איך המערכת מדברת איתך</h2>
     </div>
     <div class="step-body">
+      <p>
+        כל ערוץ שתגדיר יקבל כל הודעה. אחד נופל — השאר עדיין מגיעים. ערוץ
+        ההתראה לא יכול להיות נקודת כשל יחידה, אחרת חזרנו למצב שבו צריך לבדוק.
+      </p>
+
+      <div class="note key">
+        <strong>עובד כבר עכשיו, בלי להגדיר כלום</strong>
+        כשמשהו באמת נשבר, הריצה פותחת issue במאגר — ו־GitHub שולח לך מייל
+        אוטומטית. אפס secrets, אפס הגדרה. זו רשת הביטחון מתחת לכל השאר.
+      </div>
+
+      <p><strong>מייל — הערוץ המומלץ:</strong></p>
       <ol class="sub">
-        <li>שמור באנשי הקשר את המספר <code dir="ltr">+34 644 51 95 23</code></li>
-        <li>שלח לו בוואטסאפ בדיוק את המשפט:
+        <li>
+          <a href="https://myaccount.google.com/apppasswords">myaccount.google.com/apppasswords</a>
+          → צור <strong>App Password</strong>. זו לא הסיסמה הרגילה שלך, וזה
+          דורש שאימות דו־שלבי יהיה מופעל.
+        </li>
+        <li>
+          הוסף שלושה secrets:
+          <pre style="margin-top:.6rem"><code>gh secret set SMTP_USER   <span class="cm"># awescience2025@gmail.com</span>
+gh secret set SMTP_PASS   <span class="cm"># ה־App Password</span>
+gh secret set EMAIL_TO    <span class="cm"># לאן לשלוח</span></code></pre>
+        </li>
+      </ol>
+
+      <p><strong>טלגרם — אם אתה רוצה נוטיפיקציה שקופצת בטלפון:</strong></p>
+      <ol class="sub">
+        <li>שלח <code dir="ltr">/newbot</code> ל־<a href="https://t.me/BotFather">@BotFather</a> וקבל טוקן</li>
+        <li>שלח הודעה ל־<a href="https://t.me/userinfobot">@userinfobot</a> וקבל את ה־chat id שלך</li>
+        <li><code>TELEGRAM_BOT_TOKEN</code> ו־<code>TELEGRAM_CHAT_ID</code> כ־secrets</li>
+      </ol>
+
+      <p><strong>וואטסאפ ישיר — אופציונלי, ולא רשמי:</strong></p>
+      <ol class="sub">
+        <li>שמור באנשי הקשר את המספר <code dir="ltr">+34 694 23 41 84</code></li>
+        <li>שלח לו בוואטסאפ בדיוק את המשפט, באנגלית:
           <span class="value" style="margin-top:.5rem">I allow callmebot to send me messages</span>
         </li>
-        <li>הוא יחזיר לך <strong>API key</strong>. שמור אותו.</li>
-        <li>שמור גם את המספר שלך בפורמט בינלאומי, למשל <code dir="ltr">+972501234567</code></li>
+        <li>המפתח אמור לחזור <strong>תוך 2 דקות</strong>. לא חזר — לפי CallMeBot צריך לחכות 24 שעות לפני ניסיון נוסף.</li>
+        <li>אז <code>CALLMEBOT_PHONE</code> (בפורמט <code dir="ltr">+972…</code>) ו־<code>CALLMEBOT_APIKEY</code></li>
       </ol>
+
       <div class="note warn">
-        <strong>שירות לא־רשמי</strong>
-        CallMeBot אינו מאושר על ידי וואטסאפ, וההודעה שלך — כולל קישור הדרייב —
-        עוברת דרך שרת של צד שלישי. זה ערוץ התראה, לא משהו לבנות עליו. ההגדרות
-        למטה מוודאות שהקישור שעובר שם חסר ערך למי שאינו מחובר לחשבון הגוגל שלך.
+        <strong>אין דרך חינמית ורשמית לשלוח וואטסאפ מסקריפט</strong>
+        ה־API הרשמי של Meta גובה כסף על הודעות שהעסק יוזם, ה־sandbox של Twilio
+        דורש חיבור מחדש כל 72 שעות, ושירותים כמו green-api דורשים לחבר את
+        החשבון שלך ב־QR — עם סיכון אמיתי לחסימת המספר. CallMeBot הוא הפחות גרוע,
+        והוא עדיין לא־רשמי ולשימוש אישי בלבד.
+      </div>
+
+      <div class="note">
+        <strong>בלי קשר לערוץ — הסוף תמיד וואטסאפ</strong>
+        בכל הודעה מוטמע קישור <code dir="ltr">wa.me</code> עם הטקסט כבר מוכן.
+        לחיצה אחת מהטלפון פותחת וואטסאפ עם ההודעה כתובה, ואתה בוחר למי לשלוח.
+        זה לא נשבר ולא תלוי בשום שירות.
       </div>
     </div>
   </section>

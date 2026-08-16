@@ -58,7 +58,7 @@ Short version:
 3. **Google** — a Cloud project with the Drive API enabled and an OAuth client
    of type *Desktop app*. Then run `npm run auth` locally and copy the printed
    refresh token.
-4. **CallMeBot** — WhatsApp `+34 644 51 95 23` with
+4. **CallMeBot** — WhatsApp `+34 694 23 41 84` with
    `I allow callmebot to send me messages` and keep the API key it replies with.
 5. **GitHub** — push this repo **private**, add the secrets below, run the
    workflow manually once to check it.
