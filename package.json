@@ -11,7 +11,7 @@
     "sync": "node --env-file-if-exists=.env src/sync.js",
     "dry-run": "DRY_RUN=true node --env-file-if-exists=.env src/sync.js",
     "auth": "node scripts/get-google-token.js",
-    "test": "node test/e2e.test.js",
+    "test": "node test/smtp.test.js && node test/e2e.test.js",
     "check": "node --check src/sync.js && node --check src/zoom.js && node --check src/drive.js && node --check src/notify.js && node --check src/config.js"
   }
 }

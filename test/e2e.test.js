@@ -386,9 +386,18 @@ scenarios.push(async () => {
       type: 'anyone',
     });
   });
-  await test('WhatsApp message is the exact wording requested', () => {
+  await test('message is the exact wording requested', () => {
     assert.ok(state.whatsapp?.startsWith('קישור להקלטה של היום:'), state.whatsapp);
-    assert.match(state.whatsapp, /https:\/\/drive\.google\.com\/drive\/folders\/\S+$/);
+    assert.match(state.whatsapp, /https:\/\/drive\.google\.com\/drive\/folders\/\S+/);
+  });
+  await test('carries a one-tap wa.me share link', () => {
+    const m = state.whatsapp.match(/https:\/\/wa\.me\/\?text=(\S+)/);
+    assert.ok(m, `no wa.me link in: ${state.whatsapp}`);
+    // The pre-composed text must be the lecture link, not the whole email.
+    const decoded = decodeURIComponent(m[1]);
+    assert.ok(decoded.startsWith('קישור להקלטה של היום:'), decoded);
+    assert.match(decoded, /drive\.google\.com\/drive\/folders\//);
+    assert.ok(!decoded.includes('wa.me'), 'share link must not nest itself');
   });
 });
 

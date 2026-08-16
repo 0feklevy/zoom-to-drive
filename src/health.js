@@ -49,13 +49,18 @@ export async function runHealthChecks({ meetings, transferred }) {
     warnings.push(`⚠️ לא הצלחתי לבדוק מקום בדרייב: ${err.message}`);
   }
 
-  // ---- Notification channel ----------------------------------------------
-  // If this is unset the automation still works, but you would never hear
+  // ---- Notification channels ---------------------------------------------
+  // With none of these set the automation still runs, but you would never hear
   // about any of the warnings above — including this one.
-  if (!config.whatsapp.phone || !config.whatsapp.apiKey) {
-    lines.push('WhatsApp: NOT CONFIGURED — no alerts can reach you');
+  const channels = [];
+  if (config.email.host && config.email.user && config.email.to) channels.push('email');
+  if (config.telegram.botToken && config.telegram.chatId) channels.push('telegram');
+  if (config.whatsapp.phone && config.whatsapp.apiKey) channels.push('whatsapp');
+
+  if (channels.length) {
+    lines.push(`Notifications: ${channels.join(', ')}`);
   } else {
-    lines.push('WhatsApp: configured');
+    lines.push('Notifications: NONE CONFIGURED — nothing can reach you');
   }
 
   // ---- Transcripts --------------------------------------------------------

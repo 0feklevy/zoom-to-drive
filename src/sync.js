@@ -18,7 +18,7 @@ import {
   uploadFile,
   driveToken,
 } from './drive.js';
-import { sendWhatsApp, buildMessage } from './notify.js';
+import { notify, buildMessage } from './notify.js';
 import { safeExt, fileNameFor, transferable, assignNames } from './naming.js';
 import { reap } from './reap.js';
 import { runHealthChecks } from './health.js';
@@ -244,6 +244,16 @@ async function processMeeting(meeting, rootFolderId) {
   };
 }
 
+/** Email subject only. It should say what happened without being opened. */
+function subjectFor(completed, reaped, failures, health) {
+  if (failures.length || reaped.blocked) return '❌ Zoom to Drive — needs attention';
+  if (health.warnings.length) return '⚠️ Zoom to Drive — warning';
+  if (completed.length === 1) return `🎥 הקלטה חדשה — ${completed[0].folderName}`;
+  if (completed.length > 1) return `🎥 ${completed.length} הקלטות חדשות`;
+  if (reaped.deleted) return `🗑 ${reaped.deleted} הקלטות נמחקו מזום`;
+  return 'Zoom to Drive';
+}
+
 async function main() {
   assertConfig();
 
@@ -313,7 +323,8 @@ async function main() {
   }
   parts.push(...health.warnings);
 
-  if (parts.length) await sendWhatsApp(parts.join('\n\n'));
+  const severity = failures.length || reaped.blocked || health.warnings.length ? 'alert' : 'info';
+  if (parts.length) await notify(parts.join('\n\n'), subjectFor(completed, reaped, failures, health), severity);
 
   // Failing the job is what makes GitHub email you. Silence and success look
   // identical from the outside, so anything wrong must exit non-zero.
@@ -323,6 +334,6 @@ async function main() {
 main().catch(async (err) => {
   console.error(err.stack || err.message);
   // A crash is exactly the case where you would otherwise never find out.
-  await sendWhatsApp(`🚨 האוטומציה של זום נכשלה:\n${String(err.message).slice(0, 300)}`).catch(() => {});
+  await notify(`🚨 האוטומציה של זום נכשלה:\n${String(err.message).slice(0, 300)}`, '🚨 Zoom to Drive crashed', 'alert').catch(() => {});
   process.exit(1);
 });

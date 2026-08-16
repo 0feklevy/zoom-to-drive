@@ -41,6 +41,21 @@ export const config = {
     rootFolderId: opt('DRIVE_ROOT_FOLDER_ID'),
     rootFolderName: opt('DRIVE_ROOT_FOLDER_NAME', 'Zoom recordings'),
   },
+  // Every configured channel receives every message. None is required, but a
+  // run with none configured cannot tell you anything, which the health check
+  // reports as a problem in its own right.
+  email: {
+    host: opt('SMTP_HOST', 'smtp.gmail.com'),
+    port: int('SMTP_PORT', 465),
+    user: opt('SMTP_USER'),
+    pass: opt('SMTP_PASS'),
+    from: opt('SMTP_FROM'),
+    to: opt('EMAIL_TO'),
+  },
+  telegram: {
+    botToken: opt('TELEGRAM_BOT_TOKEN'),
+    chatId: opt('TELEGRAM_CHAT_ID'),
+  },
   whatsapp: {
     phone: opt('CALLMEBOT_PHONE'),
     apiKey: opt('CALLMEBOT_APIKEY'),

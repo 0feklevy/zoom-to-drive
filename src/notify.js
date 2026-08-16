@@ -1,51 +1,166 @@
+/**
+ * Delivery is deliberately multi-channel and best-effort.
+ *
+ * The thing this automation must never do is fail quietly, so the notification
+ * path itself must not be a single point of failure. Every configured channel
+ * gets the message; one channel breaking does not suppress the others, and a
+ * run is only reported as unnotified when every channel failed.
+ */
 import { config } from './config.js';
+import { sendMail } from './smtp.js';
 
 /**
- * CallMeBot relays a WhatsApp message to your own number. It is a free
- * third-party service, not an official WhatsApp API, and it rate-limits to
- * roughly one message a minute — so all new lectures go out in one message.
+ * A wa.me link opens WhatsApp with the text already composed, so a lecture
+ * link arriving by email is still one tap away from being forwarded to
+ * students. It needs no API, no third-party relay and cannot break.
  */
-export async function sendWhatsApp(text) {
-  if (!config.whatsapp.phone || !config.whatsapp.apiKey) {
-    console.log('WhatsApp not configured — skipping notification.');
-    return false;
-  }
+export function whatsappShareLink(text) {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
 
-  const qs = new URLSearchParams({
-    phone: config.whatsapp.phone,
-    text,
-    apikey: config.whatsapp.apiKey,
-  });
+async function viaEmail(subject, body) {
+  const { host, port, user, pass, from, to } = config.email;
+  if (!host || !user || !to) return { channel: 'email', skipped: true };
+
+  try {
+    await sendMail({
+      host,
+      port,
+      user,
+      pass,
+      from: from || user,
+      to,
+      subject,
+      text: body,
+    });
+    console.log(`Email sent to ${to}`);
+    return { channel: 'email', ok: true };
+  } catch (err) {
+    console.warn(`Email failed: ${err.message}`);
+    return { channel: 'email', ok: false, error: err.message };
+  }
+}
+
+async function viaTelegram(body) {
+  const { botToken, chatId } = config.telegram;
+  if (!botToken || !chatId) return { channel: 'telegram', skipped: true };
+
+  const base = process.env.TELEGRAM_BASE || 'https://api.telegram.org';
+  try {
+    const res = await fetch(`${base}/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: body,
+        disable_web_page_preview: true,
+      }),
+    });
+    if (!res.ok) throw new Error(`${res.status}: ${(await res.text()).slice(0, 200)}`);
+    console.log('Telegram message sent.');
+    return { channel: 'telegram', ok: true };
+  } catch (err) {
+    console.warn(`Telegram failed: ${err.message}`);
+    return { channel: 'telegram', ok: false, error: err.message };
+  }
+}
+
+async function viaCallMeBot(body) {
+  const { phone, apiKey } = config.whatsapp;
+  if (!phone || !apiKey) return { channel: 'whatsapp', skipped: true };
+
+  const base = process.env.CALLMEBOT_BASE || 'https://api.callmebot.com';
+  const qs = new URLSearchParams({ phone, text: body, apikey: apiKey });
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const base = process.env.CALLMEBOT_BASE || 'https://api.callmebot.com';
       const res = await fetch(`${base}/whatsapp.php?${qs}`);
-      const body = await res.text();
-      if (res.ok) {
+      const reply = await res.text();
+      // CallMeBot answers 200 with an HTML error page rather than a status code.
+      if (res.ok && !/APIKey is invalid|error/i.test(reply)) {
         console.log('WhatsApp message sent.');
-        return true;
+        return { channel: 'whatsapp', ok: true };
       }
-      console.warn(`CallMeBot returned ${res.status}: ${body.slice(0, 200)}`);
+      console.warn(`CallMeBot rejected the message: ${reply.replace(/<[^>]*>/g, ' ').trim().slice(0, 160)}`);
+      if (/APIKey is invalid/i.test(reply)) break; // retrying will not help
     } catch (err) {
       console.warn(`CallMeBot request failed: ${err.message}`);
     }
-    if (attempt < 3) await new Promise((r) => setTimeout(r, 5000 * attempt));
+    if (attempt < 3) await new Promise((r) => setTimeout(r, 4000 * attempt));
   }
+  return { channel: 'whatsapp', ok: false };
+}
 
-  console.error('Could not deliver the WhatsApp message after 3 attempts.');
-  return false;
+/**
+ * The zero-configuration fallback. GitHub Actions already hands the job a
+ * token, and GitHub emails you when an issue appears in your own repository —
+ * so this reaches you without a single secret being set.
+ *
+ * Alerts only. An issue per successful lecture would be noise, but an issue
+ * per problem is a notification and a to-do at the same time.
+ */
+async function viaGitHubIssue(subject, body) {
+  const token = process.env.GITHUB_TOKEN;
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!token || !repo) return { channel: 'github', skipped: true };
+
+  const base = process.env.GITHUB_API_URL || 'https://api.github.com';
+  const run = process.env.GITHUB_RUN_ID
+    ? `\n\n[Run log](${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID})`
+    : '';
+
+  try {
+    const res = await fetch(`${base}/repos/${repo}/issues`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ title: subject, body: `${body}${run}` }),
+    });
+    if (!res.ok) throw new Error(`${res.status}: ${(await res.text()).slice(0, 200)}`);
+    console.log('Opened a GitHub issue for this alert.');
+    return { channel: 'github', ok: true };
+  } catch (err) {
+    console.warn(`GitHub issue failed: ${err.message}`);
+    return { channel: 'github', ok: false, error: err.message };
+  }
+}
+
+/**
+ * @param body      plain-text message
+ * @param subject   used by email and the GitHub issue title
+ * @param severity  'alert' also opens a GitHub issue, which emails you even
+ *                  when no channel has been configured
+ */
+export async function notify(body, subject = 'Zoom to Drive', severity = 'info') {
+  const channels = [viaEmail(subject, body), viaTelegram(body), viaCallMeBot(body)];
+  if (severity === 'alert') channels.push(viaGitHubIssue(subject, body));
+
+  const results = await Promise.all(channels);
+
+  const attempted = results.filter((r) => !r.skipped);
+  const delivered = attempted.filter((r) => r.ok);
+
+  if (!attempted.length) {
+    console.log('No notification channel configured — nobody was told.');
+    return { delivered: 0, attempted: 0 };
+  }
+  if (!delivered.length) {
+    console.error(`Every notification channel failed: ${attempted.map((r) => r.channel).join(', ')}`);
+  }
+  return { delivered: delivered.length, attempted: attempted.length };
 }
 
 export function buildMessage(lectures) {
   if (lectures.length === 1) {
     const [l] = lectures;
-    return `קישור להקלטה של היום:\n${l.folderUrl}`;
+    const text = `קישור להקלטה של היום:\n${l.folderUrl}`;
+    return `${text}\n\nלשיתוף בוואטסאפ בלחיצה אחת:\n${whatsappShareLink(text)}`;
   }
 
-  return [
-    'קישורים להקלטות:',
-    '',
-    ...lectures.map((l) => `${l.folderName} — ${l.folderUrl}`),
-  ].join('\n');
+  const lines = lectures.map((l) => `${l.folderName} — ${l.folderUrl}`);
+  const text = ['קישורים להקלטות:', '', ...lines].join('\n');
+  return `${text}\n\nלשיתוף בוואטסאפ בלחיצה אחת:\n${whatsappShareLink(text)}`;
 }

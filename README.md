@@ -73,8 +73,10 @@ Short version:
 | `GOOGLE_CLIENT_ID` | Google Cloud OAuth client |
 | `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth client |
 | `GOOGLE_REFRESH_TOKEN` | printed by `npm run auth` |
-| `CALLMEBOT_PHONE` | your number, `+972…` |
-| `CALLMEBOT_APIKEY` | CallMeBot's reply |
+| `SMTP_USER` / `SMTP_PASS` | Gmail address + a Google **App Password** |
+| `EMAIL_TO` | where notifications go |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | optional, from @BotFather and @userinfobot |
+| `CALLMEBOT_PHONE` / `CALLMEBOT_APIKEY` | optional WhatsApp relay |
 
 ### Variables (Settings → Secrets and variables → Actions → Variables)
 
@@ -97,7 +99,7 @@ things that already cleared the quarantine".
 ## Running it
 
 ```bash
-npm test        # 58 end-to-end tests against mocked APIs, no credentials needed
+npm test        # 72 tests against mocked APIs, no credentials needed
 npm run sync    # a real run, reading .env
 npm run dry-run # list what would move, change nothing
 ```
@@ -205,11 +207,17 @@ to lose.
 
 The point is that you never have to check. What makes that true:
 
-- **It tells you when something is wrong.** Every run pushes one WhatsApp
-  message carrying whatever mattered: new lecture links, deletions performed,
+- **It tells you when something is wrong.** Every run sends one message
+  carrying whatever mattered: new lecture links, deletions performed,
   verifications that failed, transfers that failed, and health warnings. A
-  crash sends its own alert. If `CALLMEBOT_*` is unset, none of this reaches
-  you and the automation is running blind — the health check says so.
+  crash sends its own alert. Every configured channel — email, Telegram,
+  WhatsApp — receives it, so one channel breaking is not silence. Anything at
+  alert level *also* opens a GitHub issue, which GitHub emails to you; that
+  path needs no secrets at all, so the automation can always reach you even
+  before anything is configured.
+- **Lecture links stay one tap from WhatsApp.** Each message embeds a
+  \`wa.me\` link with the text pre-composed, so forwarding to students works
+  without any WhatsApp API in the pipeline.
 - **It watches its own runway.** Drive headroom is checked every run and
   estimates how many more lectures fit. Lecture video is ~300 MB apiece and a
   free Google account is 15 GB shared with Gmail and Photos, so this is the
