@@ -185,12 +185,17 @@ export async function updateAppProperties(fileId, appProperties) {
 export async function listChildren(folderId) {
   const qs = new URLSearchParams({
     q: `'${escapeQuery(folderId)}' in parents and trashed=false`,
-    fields: 'files(id,name,size,md5Checksum,appProperties)',
+    fields: 'nextPageToken,files(id,name,size,md5Checksum,appProperties)',
     pageSize: '200',
   });
-  const res = await driveFetch(`${FILES}?${qs}`);
-  const json = await res.json();
-  return json.files || [];
+  const files = [];
+  for (;;) {
+    const res = await driveFetch(`${FILES}?${qs}`);
+    const json = await res.json();
+    files.push(...(json.files || []));
+    if (!json.nextPageToken) return files;
+    qs.set('pageToken', json.nextPageToken);
+  }
 }
 
 export async function getFile(fileId, fields = 'id,name,size,md5Checksum,webViewLink') {

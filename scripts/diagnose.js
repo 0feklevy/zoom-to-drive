@@ -8,7 +8,11 @@
  * folder exists but the sync can no longer recognise it.
  */
 import { config, assertConfig } from '../src/config.js';
-import { listRecordings } from '../src/zoom.js';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { listRecordings, downloadRecordingFile } from '../src/zoom.js';
 import {
   driveToken,
   ensureRootFolder,
@@ -63,11 +67,32 @@ async function main() {
     console.log(`  ${y.name}: ${n} lecture(s)`);
   }
 
+  let checked = 0, legacy = 0, errors = 0;
+  for (const folder of folders) {
+    const names = new Set();
+    if (!folder.files.length || !folder.name.includes(folder.year)) {
+      console.log('Check folder:', folder.name, folder.files.length);
+      errors++;
+    }
+    for (const f of folder.files) {
+      const { srcSize, srcMd5 } = f.appProperties || {};
+      if (names.has(f.name) || !Number(f.size) || (srcSize && Number(srcSize) !== Number(f.size)) ||
+          (srcMd5 && srcMd5 !== f.md5Checksum)) {
+        console.log('Check file:', folder.name, f.name);
+        errors++;
+      } else if (srcMd5) checked++;
+      else legacy++;
+      names.add(f.name);
+    }
+  }
+  console.log('Archive checksums matched:', checked, 'without baseline:', legacy, 'issues:', errors);
   const byUuid = new Map();
   const noUuid = [];
   const notDone = [];
   for (const f of folders) {
     const uuid = f.appProperties?.zoomUuid;
+    if (f.appProperties?.revisionOf) continue;
+    if (byUuid.has(uuid)) errors++;
     if (!uuid) noUuid.push(f);
     else byUuid.set(uuid, f);
     if (uuid && f.appProperties?.status !== 'done' && f.appProperties?.status !== 'reaped') {
@@ -89,7 +114,10 @@ async function main() {
   const incomplete = [];
 
   for (const m of meetings) {
-    const folder = byUuid.get(m.uuid);
+    const original = byUuid.get(m.uuid);
+    const revisionId = original?.appProperties?.revisionId;
+    const folder = revisionId ? folders.find(f => f.id === revisionId &&
+      f.appProperties?.revisionOf === original.id && f.year === original.year) : original;
     const expected = assignNames(m);
 
     if (!folder) {
@@ -101,12 +129,28 @@ async function main() {
       const got = present.get(e.name);
       return !got || Number(got.size) !== Number(e.file.file_size);
     });
+    if (!expected.length || expected.length !== m.recording_files.length) {
+      console.log('Zoom files not ready:', folder.name);
+      errors++;
+    }
+    for (const e of expected) {
+      if (gaps.includes(e)) continue;
+      const path = join(tmpdir(), randomUUID());
+      try {
+        const { bytes, md5 } = await downloadRecordingFile(e.file, path);
+        if (bytes !== Number(e.file.file_size) || md5 !== present.get(e.name).md5Checksum) {
+          gaps.push(e);
+        } else console.log('Zoom and Drive MD5 match:', folder.name, e.name);
+      } finally {
+        await rm(path, { force: true });
+      }
+    }
     if (gaps.length) incomplete.push({ meeting: m, folder, gaps });
   }
 
   // ---- the answer ---------------------------------------------------------
 
-  if (!missing.length && !incomplete.length) {
+  if (!errors && !missing.length && !incomplete.length) {
     console.log(`✅ All ${meetings.length} Zoom recordings are fully backed up in Drive.`);
   }
 
@@ -139,7 +183,7 @@ async function main() {
     console.log(`\n⚠️  ${incomplete.length} folder(s) missing files:\n`);
     for (const { meeting, folder, gaps } of incomplete) {
       console.log(`  ${folder.name} — ${meeting.topic}`);
-      for (const g of gaps) console.log(`    missing/wrong-size: ${g.name} (${mb(g.file.file_size)} MB)`);
+      for (const g of gaps) console.log(`    missing or mismatched: ${g.name} (${mb(g.file.file_size)} MB)`);
     }
   }
 
@@ -174,7 +218,7 @@ async function main() {
   console.log(`  ${held.length} backed up | ${eligible} past the hold | ${noClock} with no clock yet`);
   console.log(`  reaped already: ${folders.filter((f) => f.appProperties?.status === 'reaped').length}`);
 
-  if (missing.length || incomplete.length || noUuid.length) process.exitCode = 1;
+  if (missing.length || incomplete.length || noUuid.length || errors || notDone.length) process.exitCode = 1;
 }
 
 main().catch((err) => {

@@ -57,7 +57,14 @@ async function verifyBackup(meeting, folder, zoomFiles) {
     return { ok: false, checks };
   }
 
-  const children = await listChildren(folder.id);
+  const revisionId = folder.appProperties?.revisionId;
+  if (revisionId) {
+    const revision = await getFile(revisionId, 'id,trashed,parents,appProperties');
+    if (!record('revision present in archive', !revision.trashed &&
+        revision.parents?.some(id => live.parents?.includes(id)) &&
+        revision.appProperties?.revisionOf === folder.id)) return { ok: false, checks };
+  }
+  const children = await listChildren(revisionId || folder.id);
   const byName = new Map(children.map((f) => [f.name, f]));
 
   // 3. Count. Drive may legitimately hold more (older transfers), never fewer.
@@ -110,7 +117,12 @@ async function verifyBackup(meeting, folder, zoomFiles) {
   record('every size matches Zoom', allSized);
   record('every checksum intact', allHashed);
 
-  if (!allPresent || !allSized || !allHashed) return { ok: false, checks };
+  if (!allPresent || !allSized || !allHashed) {
+    const changed = allPresent && !allSized && allHashed &&
+      Boolean(live.parents?.length) && byName.size === children.length &&
+      zoomFiles.length === meeting.recording_files.length;
+    return { ok: false, checks, changed };
+  }
 
   // 7. The strong one: pull each file from Zoom again and confirm the bytes
   //    still hash to what Drive holds. Nothing else proves the two copies are
@@ -146,7 +158,7 @@ async function verifyBackup(meeting, folder, zoomFiles) {
  * @param assignNames     (recordingFiles) => [{name, file}], the same naming
  *                        the transfer pass used, collision suffixes included
  */
-export async function reap(meetingsByUuid, assignNames) {
+export async function reap(meetingsByUuid, assignNames, saveRevision) {
   const folders = await findFoldersByStatus('done');
   if (!folders.length) return { started: 0, waiting: 0, deleted: 0, blocked: 0 };
 
@@ -212,11 +224,22 @@ export async function reap(meetingsByUuid, assignNames) {
     }
 
     const zoomFiles = assignNames(meeting);
+    if (zoomFiles.length !== meeting.recording_files?.length) {
+      console.log('Incomplete Zoom file list, deferring deletion');
+      waiting++;
+      continue;
+    }
 
     console.log(`\n  ▸ ${folder.name} — hold expired after ${Math.floor(age)} days, verifying before deletion`);
-    const { ok, checks } = await verifyBackup(meeting, folder, zoomFiles);
+    const { ok, checks, changed } = await verifyBackup(meeting, folder, zoomFiles);
     for (const c of checks) {
       console.log(`      ${c.ok ? '✓' : '✗'} ${c.name}${c.detail ? ` — ${c.detail}` : ''}`);
+    }
+
+    if (changed && !config.dryRun) {
+      await saveRevision(meeting, folder);
+      started++;
+      continue;
     }
 
     if (!ok) {

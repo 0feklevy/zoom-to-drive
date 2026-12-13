@@ -617,6 +617,37 @@ scenarios.push(async () => {
 });
 
 scenarios.push(async () => {
+  const state = makeState();
+  const server = await startMock(state);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  process.env.MOCK_BASE = base;
+  const run = () => runSync(base, { DELETE_FROM_ZOOM: 'true' });
+  try {
+    await run();
+    ageFolders(state, 20);
+    BLOBS['rec-audio'].body = AUDIO.subarray(1);
+    const result = await run();
+    await test('changed Zoom file creates a separate verified version and resets hold', () => {
+      assert.equal(result.code, 0, result.out);
+      assert.deepEqual(state.trashedMeetings, []);
+      const copies = [...state.files.values()].filter(f => f.name === 'audio.m4a');
+      assert.deepEqual(copies.map(f => f.bytes.length), [AUDIO.length, AUDIO.length - 1]);
+    });
+    await run();
+    assert.deepEqual(state.trashedMeetings, []);
+    ageFolders(state, 15);
+    const later = await run();
+    await test('deep verification follows the new copy after hold', () => {
+      assert.equal(later.code, 0, later.out);
+      assert.equal(state.trashedMeetings.length, 1);
+    });
+  } finally {
+    BLOBS['rec-audio'].body = AUDIO;
+    server.close();
+  }
+});
+
+scenarios.push(async () => {
   console.log('\nBacklog with no verifiedAt — clock starts, nothing deleted yet');
   const state = makeState();
   const server = await startMock(state);

@@ -107,51 +107,7 @@ async function uniqueDayFolderName(yearFolderId, dayName, startTime) {
 }
 
 
-async function processMeeting(meeting, rootFolderId) {
-  const date = localDate(meeting.start_time);
-  const topic = sanitize(meeting.topic);
-  const files = transferable(meeting);
-
-  if (!files.length) {
-    console.log(`  · no downloadable files yet — Zoom may still be processing. Skipping.`);
-    return null;
-  }
-
-  let folder = await findFolderByZoomUuid(meeting.uuid);
-  if (folder?.appProperties?.status === 'done') {
-    console.log('  · already transferred. Skipping.');
-    return null;
-  }
-
-  if (!folder) {
-    const { year } = localParts(meeting.start_time);
-    const dayName = dayFolderName(meeting.start_time);
-
-    if (config.dryRun) {
-      console.log(`  · would create ${year}/${dayName} (${files.length} file(s))`);
-      return null;
-    }
-
-    // Zoom recordings / 2026 / 3.5.2026 — the year folder appears the first
-    // time a lecture falls in it, so 2027 creates itself when you get there.
-    const yearFolder = await ensureYearFolder(rootFolderId, year);
-    const name = await uniqueDayFolderName(yearFolder.id, dayName, meeting.start_time);
-
-    console.log(`  · creating ${year}/${name}`);
-    folder = await createFolder(name, yearFolder.id, {
-      zoomUuid: meeting.uuid,
-      zoomMeetingId: String(meeting.id ?? ''),
-      status: 'uploading',
-    });
-  } else {
-    console.log(`  · resuming into existing folder "${folder.name}"`);
-  }
-
-  if (config.dryRun) {
-    console.log(`  · dry run — would transfer ${files.length} file(s)`);
-    return null;
-  }
-
+async function copyFiles(folder, files) {
   const existing = new Map((await listChildren(folder.id)).map((f) => [f.name, f]));
   // Names come only from Zoom's file list, never from what Drive already holds,
   // so a resumed run derives the same name and recognises the file it left behind.
@@ -207,7 +163,7 @@ async function processMeeting(meeting, rootFolderId) {
       if (Number(stored.size) !== bytes) {
         throw new Error(`Size mismatch for ${name}: Drive has ${stored.size}, expected ${bytes}`);
       }
-      if (stored.md5Checksum && stored.md5Checksum !== md5) {
+      if (stored.md5Checksum !== md5) {
         throw new Error(`Checksum mismatch for ${name} — the copy in Drive is corrupt`);
       }
 
@@ -217,6 +173,75 @@ async function processMeeting(meeting, rootFolderId) {
       await rm(tempPath, { force: true });
     }
   }
+
+  return transferred;
+}
+
+// Zoom can publish a shorter edit under the original meeting UUID.
+// Preserve the old backup and only switch after verifying every new file.
+async function saveRevision(meeting, folder) {
+  const { year } = localParts(meeting.start_time);
+  const root = config.google.rootFolderId
+    ? { id: config.google.rootFolderId }
+    : await ensureRootFolder(config.google.rootFolderName);
+  const parent = await ensureYearFolder(root.id, year);
+  const revision = await createFolder(
+    folder.name + ' — Zoom ' + new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC',
+    parent.id, { revisionOf: folder.id },
+  );
+  await copyFiles(revision, transferable(meeting));
+  await updateAppProperties(folder.id, {
+    revisionId: revision.id, verifiedAt: new Date().toISOString(),
+  });
+  console.log('Verified new version, restarted hold: https://drive.google.com/drive/folders/' + revision.id);
+}
+
+async function processMeeting(meeting, rootFolderId) {
+  const date = localDate(meeting.start_time);
+  const topic = sanitize(meeting.topic);
+  const files = transferable(meeting);
+
+  if (!files.length) {
+    console.log(`  · no downloadable files yet — Zoom may still be processing. Skipping.`);
+    return null;
+  }
+
+  let folder = await findFolderByZoomUuid(meeting.uuid);
+  if (folder?.appProperties?.status === 'done') {
+    console.log('  · already transferred. Skipping.');
+    return null;
+  }
+
+  if (!folder) {
+    const { year } = localParts(meeting.start_time);
+    const dayName = dayFolderName(meeting.start_time);
+
+    if (config.dryRun) {
+      console.log(`  · would create ${year}/${dayName} (${files.length} file(s))`);
+      return null;
+    }
+
+    // Zoom recordings / 2026 / 3.5.2026 — the year folder appears the first
+    // time a lecture falls in it, so 2027 creates itself when you get there.
+    const yearFolder = await ensureYearFolder(rootFolderId, year);
+    const name = await uniqueDayFolderName(yearFolder.id, dayName, meeting.start_time);
+
+    console.log(`  · creating ${year}/${name}`);
+    folder = await createFolder(name, yearFolder.id, {
+      zoomUuid: meeting.uuid,
+      zoomMeetingId: String(meeting.id ?? ''),
+      status: 'uploading',
+    });
+  } else {
+    console.log(`  · resuming into existing folder "${folder.name}"`);
+  }
+
+  if (config.dryRun) {
+    console.log(`  · dry run — would transfer ${files.length} file(s)`);
+    return null;
+  }
+
+  const transferred = await copyFiles(folder, files);
 
   // verifiedAt starts the quarantine clock. Deletion from Zoom is not this
   // pass's job at all — see reap.js, which revisits this folder once the hold
@@ -293,7 +318,7 @@ async function main() {
   // moved today — a lecture from two weeks ago becomes eligible on a day when
   // nothing new was recorded at all.
   const meetingsByUuid = new Map(meetings.map((m) => [m.uuid, m]));
-  const reaped = await reap(meetingsByUuid, assignNames);
+  const reaped = await reap(meetingsByUuid, assignNames, saveRevision);
 
   const health = await runHealthChecks({ meetings, transferred: completed.length });
 
