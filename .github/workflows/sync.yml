@@ -7,6 +7,10 @@ on:
     - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
+      test_whatsapp:
+        description: 'Only send a test link to the latest verified recording'
+        type: boolean
+        default: false
       dry_run:
         description: 'List what would move without transferring or deleting'
         type: boolean
@@ -35,8 +39,15 @@ jobs:
           node-version: '22'
 
       - name: Transfer recordings
-        run: node src/sync.js
+        run: |
+          if [ "$TEST_WHATSAPP" = "true" ]; then
+            node scripts/test-whatsapp.js
+          else
+            node src/sync.js
+          fi
         env:
+          TEST_WHATSAPP: ${{ inputs.test_whatsapp }}
+          PINGWA_API_KEY: ${{ secrets.PINGWA_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ZOOM_ACCOUNT_ID: ${{ secrets.ZOOM_ACCOUNT_ID }}
           ZOOM_CLIENT_ID: ${{ secrets.ZOOM_CLIENT_ID }}

@@ -282,6 +282,7 @@ function runSync(base, extraEnv = {}) {
         ZOOM_OAUTH_BASE: `${base}/zoom-oauth`,
         GOOGLE_API_BASE: base,
         GOOGLE_OAUTH_BASE: `${base}/google-oauth`,
+        PINGWA_API_KEY: '',
         CALLMEBOT_BASE: base,
         ZOOM_ACCOUNT_ID: 'acct',
         ZOOM_CLIENT_ID: 'cid',
@@ -386,18 +387,10 @@ scenarios.push(async () => {
       type: 'anyone',
     });
   });
-  await test('message is the exact wording requested', () => {
-    assert.ok(state.whatsapp?.startsWith('קישור להקלטה של היום:'), state.whatsapp);
-    assert.match(state.whatsapp, /https:\/\/drive\.google\.com\/drive\/folders\/\S+/);
-  });
-  await test('carries a one-tap wa.me share link', () => {
-    const m = state.whatsapp.match(/https:\/\/wa\.me\/\?text=(\S+)/);
-    assert.ok(m, `no wa.me link in: ${state.whatsapp}`);
-    // The pre-composed text must be the lecture link, not the whole email.
-    const decoded = decodeURIComponent(m[1]);
-    assert.ok(decoded.startsWith('קישור להקלטה של היום:'), decoded);
-    assert.match(decoded, /drive\.google\.com\/drive\/folders\//);
-    assert.ok(!decoded.includes('wa.me'), 'share link must not nest itself');
+  await test('WhatsApp links to the video and its folder', () => {
+    const video = [...state.files.values()].find(f => f.name === 'video.mp4');
+    assert.ok(state.whatsapp.includes('https://drive.google.com/file/d/' + video.id + '/view'));
+    assert.ok(state.whatsapp.includes('https://drive.google.com/drive/folders/' + video.parents[0]));
   });
 });
 
@@ -414,11 +407,7 @@ scenarios.push(async () => {
   await test('exits non-zero so the run is visibly failed', () => assert.equal(code, 1, out));
   await test('reports a checksum mismatch', () => assert.match(out, /Checksum mismatch|Size mismatch/));
   await test('left the recording in Zoom', () => assert.deepEqual(state.trashedMeetings, []));
-  await test('alerted on WhatsApp instead of sending a success link', () => {
-    assert.ok(state.whatsapp, 'no alert sent');
-    assert.match(state.whatsapp, /העברות נכשלו/);
-    assert.ok(!state.whatsapp.includes('קישור להקלטה של היום'), state.whatsapp);
-  });
+  await test('no WhatsApp on failed transfer', () => assert.equal(state.whatsapp, undefined));
 });
 
 scenarios.push(async () => {
@@ -446,12 +435,14 @@ scenarios.push(async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   process.env.MOCK_BASE = base;
   await runSync(base, { DELETE_FROM_ZOOM: 'false' });
+  state.whatsapp = undefined;
   const filesAfterFirst = state.files.size;
   const { code, out } = await runSync(base, { DELETE_FROM_ZOOM: 'false' });
   server.close();
 
   await test('exits 0', () => assert.equal(code, 0, out));
   await test('says it already transferred', () => assert.match(out, /already transferred/));
+  await test('no duplicate WhatsApp', () => assert.equal(state.whatsapp, undefined));
   await test('created no duplicate files', () => assert.equal(state.files.size, filesAfterFirst));
 });
 
@@ -707,8 +698,10 @@ scenarios.push(async () => {
     assert.match(out, /Transcripts: none|אין תמלולים/));
   await test('states the retention posture', () =>
     assert.match(out, /Retention: 14-day hold, deletion disabled, deep verify on/));
-  await test('warning reached WhatsApp, not just the log', () => {
-    assert.ok(state.whatsapp?.includes('דרייב'), state.whatsapp);
+  await test('audio-only notification excludes storage warnings', () => {
+    const audio = [...state.files.values()].find(f => f.name === 'audio.m4a');
+    assert.ok(state.whatsapp.includes('/file/d/' + audio.id + '/view'));
+    assert.ok(!state.whatsapp.includes('מקום בדרייב'));
   });
 });
 
@@ -741,8 +734,8 @@ scenarios.push(async () => {
   await test('both held in Zoom, neither deleted', () =>
     assert.deepEqual(state.trashedMeetings, []));
   await test('one WhatsApp message lists both', () => {
-    assert.ok(state.whatsapp?.startsWith('קישורים להקלטות:'), state.whatsapp);
-    assert.ok(state.whatsapp.includes('3.5.2026'), state.whatsapp);
+    assert.ok(!state.whatsapp.includes('/file/d/')); // transcript-only fixtures
+    assert.equal(state.whatsapp.split('/drive/folders/').length, 3);
   });
 });
 

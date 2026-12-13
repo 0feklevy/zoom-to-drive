@@ -113,12 +113,14 @@ async function copyFiles(folder, files) {
   // so a resumed run derives the same name and recognises the file it left behind.
   const assigned = new Set();
   let transferred = 0;
+  const media = new Map();
 
   for (const file of files) {
     const name = fileNameFor(file, assigned);
     const already = existing.get(name);
 
     if (already && Number(already.size) === Number(file.file_size)) {
+      media.set(name, already.id);
       console.log(`  · ${name} already in Drive (${bytesToMb(already.size)} MB) — skipping`);
       continue;
     }
@@ -168,13 +170,16 @@ async function copyFiles(folder, files) {
       }
 
       console.log(`  ✓ ${name} verified in Drive`);
+      media.set(name, uploaded.id);
       transferred++;
     } finally {
       await rm(tempPath, { force: true });
     }
   }
 
-  return transferred;
+  const names = [...media.keys()];
+  const primary = names.find(n => n.endsWith('.mp4')) || names.find(n => n.endsWith('.m4a'));
+  return { transferred, mediaId: media.get(primary) };
 }
 
 // Zoom can publish a shorter edit under the original meeting UUID.
@@ -241,7 +246,7 @@ async function processMeeting(meeting, rootFolderId) {
     return null;
   }
 
-  const transferred = await copyFiles(folder, files);
+  const { transferred, mediaId } = await copyFiles(folder, files);
 
   // verifiedAt starts the quarantine clock. Deletion from Zoom is not this
   // pass's job at all — see reap.js, which revisits this folder once the hold
@@ -265,6 +270,7 @@ async function processMeeting(meeting, rootFolderId) {
     folderName: folder.name,
     time: localTime(meeting.start_time),
     folderUrl: `https://drive.google.com/drive/folders/${folder.id}`,
+    mediaUrl: mediaId ? `https://drive.google.com/file/d/${mediaId}/view` : null,
     fileCount: transferred,
   };
 }
@@ -330,13 +336,9 @@ async function main() {
   );
   for (const line of health.lines) console.log(line);
   for (const f of failures) console.log(`  ✗ ${f.topic}: ${f.error}`);
-  // Warnings go to the log as well as to WhatsApp — the run log is where you
-  // look when you are already suspicious, and it must not be the poorer view.
   for (const w of health.warnings) console.log(w);
 
-  // One message per run, carrying whatever actually matters. Anything that
-  // needs your attention has to arrive here — a warning only written to a log
-  // nobody opens is the same as no warning at all.
+  // Operational details stay separate from personal recording notifications.
   const parts = [];
   if (completed.length) parts.push(buildMessage(completed));
   if (reaped.deleted) parts.push(`🗑 נמחקו מזום ${reaped.deleted} הקלטות ישנות (אחרי אימות מלא)`);
@@ -352,7 +354,7 @@ async function main() {
   // a failed transfer, a blocked deletion — not for advisory health warnings,
   // which would turn a standing condition into an issue every hour.
   const severity = failures.length || reaped.blocked ? 'alert' : 'info';
-  if (parts.length) await notify(parts.join('\n\n'), subjectFor(completed, reaped, failures, health), severity);
+  if (parts.length) await notify(parts.join('\n\n'), subjectFor(completed, reaped, failures, health), severity, completed);
 
   // Failing the job is what makes GitHub email you. Silence and success look
   // identical from the outside, so anything wrong must exit non-zero.

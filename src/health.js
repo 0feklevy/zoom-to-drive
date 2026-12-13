@@ -55,7 +55,8 @@ export async function runHealthChecks({ meetings, transferred }) {
   const channels = [];
   if (config.email.host && config.email.user && config.email.to) channels.push('email');
   if (config.telegram.botToken && config.telegram.chatId) channels.push('telegram');
-  if (config.whatsapp.phone && config.whatsapp.apiKey) channels.push('whatsapp');
+  if (config.whatsapp.pingwaKey) channels.push('WhatsApp via Pingwa (new recordings only)');
+  else if (config.whatsapp.phone && config.whatsapp.apiKey) channels.push('whatsapp');
 
   if (channels.length) {
     lines.push(`Notifications: ${channels.join(', ')}`);

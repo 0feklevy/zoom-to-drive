@@ -65,6 +65,43 @@ async function viaTelegram(body) {
   }
 }
 
+export async function sendRecordings(recordings, test = false) {
+  const blocks = recordings.map(r => [
+    test ? '✅ בדיקת חיבור להקלטה קיימת' : '🎥 הקלטה חדשה בגוגל דרייב',
+    [r.date, r.time].filter(Boolean).join(' · '),
+    r.mediaUrl && 'לצפייה או להאזנה\n' + r.mediaUrl,
+    'לכל הקבצים\n' + r.folderUrl,
+  ].filter(Boolean).join('\n'));
+  if (!config.whatsapp.pingwaKey) return viaCallMeBot(blocks.join('\n\n'));
+
+  const batches = [];
+  for (const block of blocks) {
+    const combined = [batches.at(-1), block].filter(Boolean).join('\n\n');
+    if (!batches.length || combined.length > 1024) batches.push(block);
+    else batches[batches.length - 1] = combined;
+  }
+  for (const text of batches) {
+    try {
+      const response = await fetch('https://pingwa.dev/v1/notify', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + config.whatsapp.pingwaKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!response.ok) {
+        console.error('::warning::Pingwa rejected notification, HTTP ' + response.status);
+        return { channel: 'pingwa', ok: false };
+      }
+      console.log('Pingwa accepted WhatsApp notification.');
+    } catch {
+      console.error('::warning::Pingwa request failed');
+      return { channel: 'pingwa', ok: false };
+    }
+  }
+  return { channel: 'pingwa', ok: true };
+}
+
 async function viaCallMeBot(body) {
   const { phone, apiKey } = config.whatsapp;
   if (!phone || !apiKey) return { channel: 'whatsapp', skipped: true };
@@ -74,17 +111,17 @@ async function viaCallMeBot(body) {
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const res = await fetch(`${base}/whatsapp.php?${qs}`);
+      const res = await fetch(`${base}/whatsapp.php?${qs}`, { signal: AbortSignal.timeout(15000), redirect: "error" });
       const reply = await res.text();
       // CallMeBot answers 200 with an HTML error page rather than a status code.
       if (res.ok && !/APIKey is invalid|error/i.test(reply)) {
-        console.log('WhatsApp message sent.');
+        console.log('WhatsApp request accepted by CallMeBot.');
         return { channel: 'whatsapp', ok: true };
       }
-      console.warn(`CallMeBot rejected the message: ${reply.replace(/<[^>]*>/g, ' ').trim().slice(0, 160)}`);
+      console.warn(`CallMeBot rejected the message (HTTP ${res.status})`);
       if (/APIKey is invalid/i.test(reply)) break; // retrying will not help
     } catch (err) {
-      console.warn(`CallMeBot request failed: ${err.message}`);
+      console.warn(`CallMeBot request failed: ${err.name}`);
     }
     if (attempt < 3) await new Promise((r) => setTimeout(r, 4000 * attempt));
   }
@@ -156,8 +193,9 @@ async function viaGitHubIssue(subject, body) {
  * @param severity  'alert' also opens a GitHub issue, which emails you even
  *                  when no channel has been configured
  */
-export async function notify(body, subject = 'Zoom to Drive', severity = 'info') {
-  const channels = [viaEmail(subject, body), viaTelegram(body), viaCallMeBot(body)];
+export async function notify(body, subject = 'Zoom to Drive', severity = 'info', recordings = []) {
+  const channels = [viaEmail(subject, body), viaTelegram(body)];
+  if (recordings.length) channels.push(sendRecordings(recordings));
   if (severity === 'alert') channels.push(viaGitHubIssue(subject, body));
 
   const results = await Promise.all(channels);

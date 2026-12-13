@@ -57,6 +57,7 @@ export const config = {
     chatId: opt('TELEGRAM_CHAT_ID'),
   },
   whatsapp: {
+    pingwaKey: opt('PINGWA_API_KEY'),
     phone: opt('CALLMEBOT_PHONE'),
     apiKey: opt('CALLMEBOT_APIKEY'),
   },
