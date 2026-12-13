@@ -387,10 +387,11 @@ scenarios.push(async () => {
       type: 'anyone',
     });
   });
-  await test('WhatsApp links to the video and its folder', () => {
+  await test('WhatsApp links to the video and the archive root', () => {
     const video = [...state.files.values()].find(f => f.name === 'video.mp4');
     assert.ok(state.whatsapp.includes('https://drive.google.com/file/d/' + video.id + '/view'));
-    assert.ok(state.whatsapp.includes('https://drive.google.com/drive/folders/' + video.parents[0]));
+    const root = [...state.files.values()].find(f => f.appProperties?.zoomToDriveRoot === '1');
+    assert.equal(state.whatsapp, `🎥 לצפייה להרצאה האחרונה (14.8): https://drive.google.com/file/d/${video.id}/view\n📁 קישור לתיקייה עם כל ההקלטות שלנו: https://drive.google.com/drive/folders/${root.id}`);
   });
 });
 
@@ -735,7 +736,7 @@ scenarios.push(async () => {
     assert.deepEqual(state.trashedMeetings, []));
   await test('one WhatsApp message lists both', () => {
     assert.ok(!state.whatsapp.includes('/file/d/')); // transcript-only fixtures
-    assert.equal(state.whatsapp.split('/drive/folders/').length, 3);
+    assert.equal(state.whatsapp.split('/drive/folders/').length, 5);
   });
 });
 

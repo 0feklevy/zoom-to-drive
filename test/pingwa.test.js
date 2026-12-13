@@ -16,10 +16,15 @@ test('Pingwa sends bounded personal messages without leaking the key', async t =
     return new Response('{}');
   });
   const recordings = Array.from({length: 20}, (_, i) => ({
+    date: '2026-03-11',
+    archiveUrl: 'https://drive.google.com/drive/folders/root',
     mediaUrl: 'https://drive.google.com/file/d/media-' + i + '/view',
     folderUrl: 'https://drive.google.com/drive/folders/folder-' + i,
   }));
   assert.ok((await sendRecordings(recordings)).ok);
   assert.ok(texts.length > 1);
+  assert.equal(texts[0].split('\n\n')[0],
+    '🎥 לצפייה להרצאה האחרונה (11.3): ' + recordings[0].mediaUrl +
+    '\n📁 קישור לתיקייה עם כל ההקלטות שלנו: ' + recordings[0].archiveUrl);
   for (const recording of recordings) assert.equal(texts.join('').split(recording.mediaUrl).length, 2);
 });

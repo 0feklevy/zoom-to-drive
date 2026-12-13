@@ -269,6 +269,7 @@ async function processMeeting(meeting, rootFolderId) {
     date,
     folderName: folder.name,
     time: localTime(meeting.start_time),
+    archiveUrl: `https://drive.google.com/drive/folders/${rootFolderId}`,
     folderUrl: `https://drive.google.com/drive/folders/${folder.id}`,
     mediaUrl: mediaId ? `https://drive.google.com/file/d/${mediaId}/view` : null,
     fileCount: transferred,

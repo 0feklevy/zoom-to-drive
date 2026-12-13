@@ -66,12 +66,14 @@ async function viaTelegram(body) {
 }
 
 export async function sendRecordings(recordings, test = false) {
-  const blocks = recordings.map(r => [
-    test ? '✅ בדיקת חיבור להקלטה קיימת' : '🎥 הקלטה חדשה בגוגל דרייב',
-    [r.date, r.time].filter(Boolean).join(' · '),
-    r.mediaUrl && 'לצפייה או להאזנה\n' + r.mediaUrl,
-    'לכל הקבצים\n' + r.folderUrl,
-  ].filter(Boolean).join('\n'));
+  const blocks = recordings.map(r => {
+    const [, month, day] = r.date.split('-');
+    return [
+      test && '✅ בדיקת חיבור להקלטה קיימת',
+      `🎥 לצפייה להרצאה האחרונה (${Number(day)}.${Number(month)}): ${r.mediaUrl || r.folderUrl}`,
+      `📁 קישור לתיקייה עם כל ההקלטות שלנו: ${r.archiveUrl}`,
+    ].filter(Boolean).join('\n');
+  });
   if (!config.whatsapp.pingwaKey) return viaCallMeBot(blocks.join('\n\n'));
 
   const batches = [];
