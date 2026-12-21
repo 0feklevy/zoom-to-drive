@@ -1,4 +1,5 @@
 // Manual delivery check. No uploads, sharing changes, or retention actions.
+import '../src/public-logs.js';
 import { config } from '../src/config.js';
 import { findFoldersByStatus, listChildren, getFile } from '../src/drive.js';
 import { sendRecordings } from '../src/notify.js';

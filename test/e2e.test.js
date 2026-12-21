@@ -115,7 +115,7 @@ function startMock(state) {
 
     if (p === '/drive/v3/about') {
       return send(200, {
-        user: { emailAddress: 'awescience2025@example.com' },
+        user: { emailAddress: 'owner@example.com' },
         storageQuota: state.quota || { limit: String(15 * 1024 ** 3), usage: String(2 * 1024 ** 3) },
       });
     }

@@ -144,6 +144,11 @@ async function viaGitHubIssue(subject, body) {
   if (!token || !repo) return { channel: 'github', skipped: true };
 
   const base = process.env.GITHUB_API_URL || 'https://api.github.com';
+  // Issues in a public repository are public: say only that something broke.
+  // The details went to your private channels (WhatsApp / e-mail).
+  if (process.env.PUBLIC_LOGS === 'true') {
+    body = 'Something needs attention. Details were sent to your private notification channels (WhatsApp / e-mail); the run log below shows only redacted errors.';
+  }
   const run = process.env.GITHUB_RUN_ID
     ? `\n\n[Run log](${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID})`
     : '';

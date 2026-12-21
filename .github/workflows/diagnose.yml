@@ -19,6 +19,8 @@ jobs:
       - name: Reconcile Zoom against Drive
         run: node scripts/diagnose.js
         env:
+          # The repository is public (free Actions); keep recording details out of logs.
+          PUBLIC_LOGS: 'true'
           ZOOM_ACCOUNT_ID: ${{ secrets.ZOOM_ACCOUNT_ID }}
           ZOOM_CLIENT_ID: ${{ secrets.ZOOM_CLIENT_ID }}
           ZOOM_CLIENT_SECRET: ${{ secrets.ZOOM_CLIENT_SECRET }}

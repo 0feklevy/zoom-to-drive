@@ -1,3 +1,4 @@
+import { publicLog } from './public-logs.js';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -331,6 +332,7 @@ async function main() {
 
   console.log('\n' + '─'.repeat(52));
   console.log(`Transferred: ${completed.length} | Failed: ${failures.length}`);
+  publicLog(`Transferred: ${completed.length} | Failed: ${failures.length} | Zoom deletions: ${reaped.deleted} | Blocked: ${reaped.blocked}`);
   console.log(
     `Quarantine: ${reaped.started} started, ${reaped.waiting} waiting, ` +
       `${reaped.deleted} deleted, ${reaped.blocked} blocked`,

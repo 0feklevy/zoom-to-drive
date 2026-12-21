@@ -7,6 +7,7 @@
  * the appProperties index the sync relies on, so it can catch the case where a
  * folder exists but the sync can no longer recognise it.
  */
+import '../src/public-logs.js';
 import { config, assertConfig } from '../src/config.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -46,6 +46,8 @@ jobs:
             node src/sync.js
           fi
         env:
+          # The repository is public (free Actions); keep recording details out of logs.
+          PUBLIC_LOGS: 'true'
           TEST_WHATSAPP: ${{ inputs.test_whatsapp }}
           PINGWA_API_KEY: ${{ secrets.PINGWA_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
